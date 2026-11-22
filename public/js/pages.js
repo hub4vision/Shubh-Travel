@@ -40,7 +40,7 @@ export function renderHome(main) {
       <div class="pills"><span class="pill">✓ Prices include GST</span><span class="pill">✓ Verified ID</span><span class="pill">✓ Live GPS</span><span class="pill">✓ 24×7 support</span></div>
     </div>
     <form class="card" id="quick">
-      <h3 class="mb">Get your fare</h3>
+      <h3 class="mb">Get your car fare</h3>
       <div class="grid">
         <label class="f">Pickup<div class="ac"><input id="qf" autocomplete="off" placeholder="Airport, station, area…" required></div></label>
         <label class="f">Drop<div class="ac"><input id="qt" autocomplete="off" placeholder="Where to?" required></div></label>
