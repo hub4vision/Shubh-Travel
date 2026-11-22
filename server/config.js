@@ -115,6 +115,17 @@ module.exports = {
         { key: 'shimla', to: 'Shimla', lat: 31.1048, lng: 77.1734, km: 350, price: 4199, hill: true },
         { key: 'manali', to: 'Manali', lat: 32.2432, lng: 77.1892, km: 540, price: 6999, hill: true },
       ],
+      // Airport transfers (Delhi IGI): fixed price by road distance band, GST and airport entry/parking included.
+      airport: {
+        terminals: [
+          { key: 'T3', name: 'IGI Airport Terminal 3', note: 'International + some domestic flights', lat: 28.5557, lng: 77.0844 },
+          { key: 'T2', name: 'IGI Airport Terminal 2', note: 'Domestic', lat: 28.5546, lng: 77.0882 },
+          { key: 'T1', name: 'IGI Airport Terminal 1', note: 'Domestic', lat: 28.5653, lng: 77.1197 },
+        ],
+        slabs: [{ upToKm: 15, price: 649 }, { upToKm: 30, price: 849 }, { upToKm: 45, price: 1149 }, { upToKm: 60, price: 1449 }],
+        extraPerKm: 14,          // beyond the last slab
+        freeWaitPickupMin: 45,   // free waiting when we pick up from the airport (after the scheduled time / landing)
+      },
       routeRadiusKm: 20,
       routeKmTolerancePct: 15,
       seats: 4,

@@ -76,6 +76,43 @@ function rentalFare(p, rc, car) {
   ]);
 }
 
+// Airport transfer to/from IGI: fixed price by distance band (airport entry/parking included).
+function airportFare(p, rc, car) {
+  const ap = rc.airport;
+  const t = ap.terminals.find((x) => x.key === p.airportTrip?.terminal);
+  if (!t) throw new Error('Choose the airport terminal');
+  const dir = p.airportTrip.dir === 'from' ? 'from' : 'to';
+  const distanceKm = Number(p.distanceKm), durationMin = Number(p.durationMin) || 0;
+  if (!(distanceKm > 0)) throw new Error('Distance must be greater than 0');
+  if (Number(p.passengers || 1) > rc.seats) throw new Error(`${rc.name} seats max ${rc.seats} passengers`);
+  const pickup = p.pickupAt ? new Date(p.pickupAt) : new Date();
+  if (isNaN(pickup)) throw new Error('Invalid pickup date/time');
+  const warnings = [], lines = [];
+  let subtotal = 0;
+  const add = (label, amount, note) => { amount = r2(amount); if (amount) { lines.push({ label, amount, note }); subtotal += amount; } };
+  const extraBags = luggageCheck(p, rc, warnings);
+  const slab = ap.slabs.find((s) => distanceKm <= s.upToKm);
+  const last = ap.slabs[ap.slabs.length - 1];
+  const label = `Airport transfer – ${dir === 'to' ? 'to' : 'from'} ${t.name}`;
+  if (slab) add(label, slab.price, `fixed price up to ${slab.upToKm} km (${r2(distanceKm)} km) · airport entry & parking included`);
+  else {
+    add(label, last.price, `fixed price up to ${last.upToKm} km · airport entry & parking included`);
+    add('Extra distance', Math.ceil(distanceKm - last.upToKm) * ap.extraPerKm, `${Math.ceil(distanceKm - last.upToKm)} km × ₹${ap.extraPerKm}`);
+  }
+  if (isNight(pickup, rc)) add('Night charge', rc.nightCharge, `pickup between ${rc.nightStartHour}:00 and 0${rc.nightEndHour}:00`);
+  if (extraBags) add('Extra luggage', extraBags * rc.extraLuggagePerBag, `${extraBags} bag(s) × ₹${rc.extraLuggagePerBag}`);
+  const wait = dir === 'from' ? ap.freeWaitPickupMin : rc.waitingFreeMin;
+  return finish(rc, {
+    car, carName: rc.name, tripType: 'airport', days: 1, outstation: false,
+    airport: { dir, terminal: t.key, terminalName: t.name, flight: p.airportTrip.flight || '', freeWaitMin: wait },
+    distanceKm: r2(distanceKm), totalKm: r2(distanceKm), durationMin: Math.round(durationMin),
+  }, lines, subtotal, warnings, [
+    dir === 'from' ? `Free waiting ${wait} min after the pickup time${p.airportTrip.flight ? ` – we track flight ${p.airportTrip.flight} and wait if it is late` : ''}, then ₹${rc.waitingPerMin}/min.`
+      : `Free waiting ${wait} min at your pickup, then ₹${rc.waitingPerMin}/min. Reach the airport 2 h (domestic) / 3 h (international) before departure.`,
+    'Tolls paid at actuals.',
+  ]);
+}
+
 // Extra charges for a finished rental, from the actual km driven and hours used.
 function rentalExtras({ rentalPackage: key, actualKm, actualHours, car = 'dzire' }) {
   const rc = rateCard[car];
@@ -97,6 +134,7 @@ function calculateFare(p) {
   const rc = rateCard[car];
   if (!rc) throw new Error('Unknown car type');
   if (p.tripType === 'rental') return rentalFare(p, rc, car);
+  if (p.tripType === 'airport') return airportFare(p, rc, car);
   const distanceKm = Number(p.distanceKm);
   const durationMin = Number(p.durationMin) || 0;
   if (!(distanceKm > 0)) throw new Error('Distance must be greater than 0');

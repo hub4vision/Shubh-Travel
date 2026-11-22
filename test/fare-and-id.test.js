@@ -108,3 +108,13 @@ test('hourly rental: package price, night allowance, extra km/hours with grace',
   const ex = rentalExtras({ rentalPackage: '8h80', actualKm: 96.4, actualHours: 9.3 });
   assert.equal(ex.extraKm, 17); assert.equal(ex.extraHours, 2); assert.equal(ex.total, 588); assert.equal(ex.linesTotal, 588);
 });
+
+test('airport transfer: fixed price by distance band, night charge, terminal required', () => {
+  const { calculateFare } = require('../server/fare');
+  const day = '2026-12-05T10:00:00+05:30';
+  let f = calculateFare({ tripType: 'airport', airportTrip: { dir: 'to', terminal: 'T3' }, distanceKm: 28, durationMin: 50, pickupAt: day });
+  assert.equal(f.total, 849); assert.equal(f.airport.terminal, 'T3'); assert.equal(f.airport.freeWaitMin, 15);
+  f = calculateFare({ tripType: 'airport', airportTrip: { dir: 'from', terminal: 'T1', flight: 'AI101' }, distanceKm: 70.4, durationMin: 100, pickupAt: '2026-12-05T23:30:00+05:30' });
+  assert.equal(f.total, 1449 + 11 * 14 + 250); assert.equal(f.airport.freeWaitMin, 45); assert.equal(f.airport.flight, 'AI101');
+  assert.throws(() => calculateFare({ tripType: 'airport', airportTrip: { dir: 'to', terminal: 'T9' }, distanceKm: 20, pickupAt: day }));
+});

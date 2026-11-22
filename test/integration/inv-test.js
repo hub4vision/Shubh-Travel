@@ -11,12 +11,12 @@ const j = async (p, o = {}) => {
 (async () => {
   const owner = (await j('/api/admin/login', { method: 'POST', body: { username: 'owner', password: 'admin123' } })).d.token;
   let r = await j('/api/auth/register', { method: 'POST', body: { name: 'Inv Tester', phone: '9876612345', email: 'inv@example.com', password: 'inv2026xx' } });
-  r = await j('/api/auth/verify', { method: 'POST', body: { customerId: r.d.customerId, code: r.d.otp.devOtp } });
+  r = await j('/api/auth/verify', { method: 'POST', body: { customerId: r.d.customerId, code: r.d.otp?.devOtp } });
   const c = r.d.token;
   // Pickup in Noida (Uttar Pradesh) → place of supply UP; supplier Delhi → IGST
   const b = await j('/api/bookings', { method: 'POST', c, body: { from: { name: 'Noida Sector 18', lat: 28.5708, lng: 77.3261 }, to: { name: 'Connaught Place', lat: 28.6315, lng: 77.2167 }, pickupAt: new Date(Date.now() + 3 * 3600e3).toISOString(), passengers: [{ name: 'Inv Tester', age: 40 }], luggage: {}, customer: { name: 'Inv Tester', idType: 'pan', idNumber: 'ABCPE1234F' } } });
   const id = b.d.id;
-  await j(`/api/bookings/${id}/otp/verify`, { method: 'POST', c, body: { code: b.d.otp.devOtp } });
+  await j(`/api/bookings/${id}/otp/verify`, { method: 'POST', c, body: { code: b.d.otp?.devOtp } });
   await j(`/api/admin/bookings/${id}/confirm-payment`, { method: 'POST', t: owner, body: { method: 'Cash', force: true } });
   await j(`/api/admin/bookings/${id}/status`, { method: 'POST', t: owner, body: { status: 'assigned', vehicleNumber: 'DL1CAB1234' } });
   await j(`/api/admin/bookings/${id}/status`, { method: 'POST', t: owner, body: { status: 'on_trip' } });

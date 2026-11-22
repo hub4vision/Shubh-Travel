@@ -91,7 +91,11 @@ CREATE TABLE IF NOT EXISTS customers (
 `);
 const addCol = (table, col, def) => { if (!db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).get(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); };
 // Migrations
-addCol('booking_events', 'actor', 'TEXT'); // who performed each booking event (owner / staff username / customer)
+addCol('booking_events', 'actor', 'TEXT');
+// Saved photo ID on the customer account (number AES-256-GCM encrypted), so repeat bookings skip typing it
+addCol('customers', 'id_type', 'TEXT');
+addCol('customers', 'id_enc', 'TEXT');
+addCol('customers', 'id_masked', 'TEXT'); // who performed each booking event (owner / staff username / customer)
 addCol('bookings', 'customer_id', 'INTEGER REFERENCES customers(id)');
 addCol('bookings', 'phone_hash', 'TEXT');
 addCol('bookings', 'email_hash', 'TEXT');

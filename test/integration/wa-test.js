@@ -22,7 +22,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
   // ---- OTP goes by WhatsApp (authentication template), no SMS ----
   let r = await j('/api/auth/register', { method: 'POST', body: { name: 'Wa Tester', phone: '9875555555', email: 'wa@example.com', password: 'wa2026xx' } });
-  const otp = r.d.otp.devOtp;
+  const otp = r.d.otp?.devOtp;
   await wait(300);
   const otpCall = calls.find((c) => c.body.to === '919875555555' && c.body.template?.name === 'booking_otp');
   ok(otpCall && otpCall.url === '/v21.0/PHONEID123/messages' && otpCall.auth === 'Bearer test-token', 'OTP sent via Meta Cloud API to the right number/phone-ID with the token', otpCall);
@@ -35,7 +35,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const owner = (await j('/api/admin/login', { method: 'POST', body: { username: 'owner', password: 'admin123' } })).d.token;
   const b = await j('/api/bookings', { method: 'POST', c, body: { from: { name: 'Connaught Place', lat: 28.6315, lng: 77.2167 }, to: { name: 'Noida Sector 18', lat: 28.5708, lng: 77.3261 }, pickupAt: new Date(Date.now() + 3 * 3600e3).toISOString(), passengers: [{ name: 'Wa Tester', age: 40 }], luggage: {}, customer: { name: 'Wa Tester', idType: 'pan', idNumber: 'ABCPE1234F' } } });
   const id = b.d.id;
-  await j(`/api/bookings/${id}/otp/verify`, { method: 'POST', c, body: { code: b.d.otp.devOtp } });
+  await j(`/api/bookings/${id}/otp/verify`, { method: 'POST', c, body: { code: b.d.otp?.devOtp } });
   await j(`/api/admin/bookings/${id}/confirm-payment`, { method: 'POST', t: owner, body: { method: 'UPI', ref: '577777777777' } });
   await j(`/api/admin/bookings/${id}/status`, { method: 'POST', t: owner, body: { status: 'assigned', vehicleNumber: 'DL1CAB1234' } });
   await wait(800);
@@ -49,7 +49,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   // ---- WhatsApp failure → SMS fallback ----
   r = await j('/api/auth/register', { method: 'POST', body: { name: 'No Wa', phone: '9874444444', email: 'nowa@example.com', password: 'nowa2026x' } });
   await wait(500);
-  ok(new RegExp(`\\[SMS:console\\] \\+919874444444: ${r.d.otp.devOtp}`).test(fs.readFileSync(appLog, 'utf8')), 'number not on WhatsApp → OTP falls back to SMS');
+  ok(new RegExp(`\\[SMS:console\\] \\+919874444444: ${r.d.otp?.devOtp}`).test(fs.readFileSync(appLog, 'utf8')), 'number not on WhatsApp → OTP falls back to SMS');
 
   // ---- free one-tap WhatsApp list for the owner ----
   r = await j('/api/admin/live-due', { t: owner });

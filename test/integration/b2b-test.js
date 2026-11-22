@@ -9,7 +9,7 @@ const j = async (p, o = {}) => {
 };
 const signup = async (name, phone, email) => {
   let r = await j('/api/auth/register', { method: 'POST', body: { name, phone, email, password: 'test2026x' } });
-  r = await j('/api/auth/verify', { method: 'POST', body: { customerId: r.d.customerId, code: r.d.otp.devOtp } });
+  r = await j('/api/auth/verify', { method: 'POST', body: { customerId: r.d.customerId, code: r.d.otp?.devOtp } });
   return r.d.token;
 };
 const at = (h) => new Date(Date.now() + h * 3600e3).toISOString();
@@ -21,7 +21,7 @@ const id = { idType: 'pan', idNumber: 'ABCPE1234F' };
 const book = async (c, extra) => {
   const r = await j('/api/bookings', { method: 'POST', c, body: { from: CP, pickupAt: tomorrow10(), passengers: pax, luggage: {}, customer: { ...id }, ...extra } });
   if (r.s !== 201) return r;
-  const v = await j(`/api/bookings/${r.d.id}/otp/verify`, { method: 'POST', c, body: { code: r.d.otp.devOtp } });
+  const v = await j(`/api/bookings/${r.d.id}/otp/verify`, { method: 'POST', c, body: { code: r.d.otp?.devOtp } });
   return { ...r, verify: v };
 };
 
@@ -57,7 +57,7 @@ const book = async (c, extra) => {
   // ---- company rental booking ----
   r = await book(solo, { tripType: 'rental', rentalPackage: '4h40', billing: 'company' }); ok(r.s === 403, 'non-member cannot bill a company');
   r = await book(emp, { tripType: 'rental', rentalPackage: '8h80', billing: 'company' });
-  ok(r.s === 201 && r.verify.d.status === 'confirmed' && r.verify.d.billing === 'company', 'employee books rental billed to company → confirmed after OTP, no UPI', r.verify?.d);
+  ok(r.s === 201 && r.d.status === 'confirmed' && r.d.billing === 'company' && r.d.verified, 'employee books rental billed to company → confirmed at once (account already verified), no UPI', r.verify?.d);
   const cb = r.d.id;
   r = await j(`/api/bookings/${cb}`, { c: emp }); ok(r.d.payment.status === 'company_billed' && r.d.invoiceNo && r.d.rental.label === '8 hours / 80 km' && r.d.company.name === 'Acme Pvt Ltd', 'invoice issued immediately, booking shows package + company', r.d);
   r = await j(`/api/bookings/${cb}/payment`, { c: emp }); ok(r.s === 400, 'no UPI payment asked for company booking');

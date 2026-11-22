@@ -2,7 +2,7 @@ import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, place
 
 const STEPS = ['Trip & Fare', 'Passengers & Luggage', 'Contact & ID', 'Verify OTP', 'Payment'];
 const blank = () => ({
-  step: 0, from: null, to: null, pickupAt: '', tripType: 'oneway', days: 1, paxCount: 1, rentalPackage: '8h80', billing: 'personal', companyId: '',
+  step: 0, from: null, to: null, pickupAt: '', tripType: 'oneway', days: 1, paxCount: 1, airportDir: 'to', terminal: 'T3', flight: '', rentalPackage: '8h80', billing: 'personal', companyId: '',
   luggage: { large: 1, medium: 0, small: 1, weightKg: '', description: '' },
   passengers: [{ name: '', age: '', gender: '' }],
   customer: { name: '', phone: '', email: '', idType: 'aadhaar', idNumber: '' },
@@ -22,6 +22,10 @@ export function renderBook(main, params) {
   // Popular route card (#/book?route=manali): fill in the drop
   const rt = (state.config.rateCard.popularRoutes || []).find((r) => r.key === params.get('route'));
   if (rt) { bk.to = { name: `${rt.to}`, lat: rt.lat, lng: rt.lng }; bk.tripType = 'oneway'; bk.quote = null; bk.step = 0; saveDraft(); }
+  if (['airport', 'oneway', 'roundtrip', 'rental'].includes(params.get('tt')) && bk.tripType !== params.get('tt')) {
+    if (params.get('tt') === 'airport') { if (bk.airportDir === 'to') bk.to = null; else bk.from = null; }
+    bk.tripType = params.get('tt'); bk.quote = null; bk.step = 0; saveDraft();
+  }
   // Anyone can see the fare; logging in is needed only to continue the booking (the office can book by phone for anyone)
   if (bk.source !== 'phone' && !custUser() && bk.step > 0) bk.step = 0;
   const u = custUser();
@@ -64,8 +68,8 @@ function drawFare() {
   const q = bk.quote;
   $('#mbAmt').textContent = q ? inr(q.fare.total) : '—';
   if (!q) return;
-  const rental = q.fare.tripType === 'rental';
-  fp.innerHTML = `<div class="row between"><h3>Fare details</h3><span class="badge">${rental ? 'Hourly rental' : `${q.fare.outstation ? 'Outstation' : 'City'} · ${q.fare.tripType === 'roundtrip' ? 'Round trip' : 'One way'}`}</span></div>
+  const rental = q.fare.tripType === 'rental', air = q.fare.airport;
+  fp.innerHTML = `<div class="row between"><h3>Fare details</h3><span class="badge">${rental ? 'Hourly rental' : air ? `✈️ ${air.dir === 'to' ? 'To' : 'From'} airport ${esc(air.terminal)}` : `${q.fare.outstation ? 'Outstation' : 'City'} · ${q.fare.tripType === 'roundtrip' ? 'Round trip' : 'One way'}`}</span></div>
     <p class="small muted mb">${esc(q.fare.carName)} · ${rental ? `${esc(q.fare.packageLabel)} with driver` : `${q.fare.totalKm} km · ~${mins(q.fare.durationMin)}${q.route.source === 'estimate' ? ' (approx.)' : ''}`}</p>${fareTable(q.fare)}`;
 }
 
@@ -73,8 +77,10 @@ function drawMap() {
   if (!map) return;
   Object.values(layers).forEach((l) => l && map.removeLayer(l));
   layers = {};
-  if (bk.from) layers.a = L.marker([bk.from.lat, bk.from.lng], { icon: icons.pickup() }).addTo(map).bindTooltip('Pickup: ' + bk.from.name);
-  if (bk.to) layers.b = L.marker([bk.to.lat, bk.to.lng], { icon: icons.drop() }).addTo(map).bindTooltip('Drop: ' + bk.to.name);
+  const air = bk.tripType === 'airport' && bk.quote;
+  const A = air ? bk.quote.from : bk.from, B = air ? bk.quote.to : bk.to;
+  if (A) layers.a = L.marker([A.lat, A.lng], { icon: icons.pickup() }).addTo(map).bindTooltip('Pickup: ' + A.name);
+  if (B) layers.b = L.marker([B.lat, B.lng], { icon: icons.drop() }).addTo(map).bindTooltip('Drop: ' + B.name);
   if (bk.quote?.route?.geometry?.length) layers.r = L.polyline(bk.quote.route.geometry, { color: '#3b1fd1', weight: 5, opacity: 0.8 }).addTo(map);
   fitAll(map, [layers.a, layers.b, layers.r]);
   const ri = $('#routeInfo');
@@ -83,16 +89,18 @@ function drawMap() {
     : 'Tip: tap “Pick on map” then tap the map to set an exact point.';
 }
 
+const airBody = () => (bk.tripType === 'airport' ? { airportDir: bk.airportDir, terminal: bk.terminal, flight: bk.flight || undefined } : {});
+
 let quoteSeq = 0;
 const requote = debounce(async () => {
   bk.quote = null; drawFare();
   const err = $('#tripErr');
-  const rental = bk.tripType === 'rental';
-  if (!bk.from || (!bk.to && !rental) || !bk.pickupAt) { drawMap(); return; }
+  const rental = bk.tripType === 'rental', airport = bk.tripType === 'airport';
+  if (airport ? !(bk.airportDir === 'to' ? bk.from : bk.to) || !bk.pickupAt : (!bk.from || (!bk.to && !rental) || !bk.pickupAt)) { drawMap(); return; }
   const seq = ++quoteSeq;
   $('#farePanel').innerHTML = '<h3>Fare details</h3><p class="mt"><span class="spinner"></span> Calculating route & fare…</p>';
   try {
-    const q = await api('/api/quote', { method: 'POST', body: { from: bk.from, to: bk.to || undefined, pickupAt: fromLocalInput(bk.pickupAt), tripType: bk.tripType, days: bk.days, rentalPackage: rental ? bk.rentalPackage : undefined, passengers: bk.paxCount, luggage: bk.luggage } });
+    const q = await api('/api/quote', { method: 'POST', body: { from: bk.from || undefined, to: bk.to || undefined, pickupAt: fromLocalInput(bk.pickupAt), tripType: bk.tripType, days: bk.days, rentalPackage: rental ? bk.rentalPackage : undefined, passengers: bk.paxCount, luggage: bk.luggage, ...airBody() } });
     if (seq !== quoteSeq) return;
     bk.quote = q; if (err) err.hidden = true;
   } catch (e) {
@@ -115,21 +123,36 @@ function bindSteppers(root, onChange) {
 }
 
 // ---------- Step 1: trip ----------
+// Airport tab: direction, terminal, the Delhi NCR address and the flight number
+function airportFields(rc) {
+  const ap = rc.airport, to = bk.airportDir === 'to', key = to ? 'from' : 'to';
+  const bands = ap.slabs.map((x, i) => `${i ? `${ap.slabs[i - 1].upToKm}–` : 'up to '}${x.upToKm} km <b>${inr(x.price)}</b>`).join(' · ');
+  return `<div class="grid g2">
+      <div class="f"><span>Trip</span><div class="seg" role="group" aria-label="Airport direction"><button type="button" data-adir="to" class="${to ? 'on' : ''}">🛫 To airport</button><button type="button" data-adir="from" class="${to ? '' : 'on'}">🛬 From airport</button></div></div>
+      <label class="f">Terminal <span class="hint">IGI Airport, New Delhi</span><select id="term">${ap.terminals.map((t) => `<option value="${t.key}" ${bk.terminal === t.key ? 'selected' : ''}>${esc(t.name)} – ${esc(t.note)}</option>`).join('')}</select></label></div>
+    <label class="f">${to ? 'Pickup address' : 'Drop address'} <span class="hint">Delhi NCR</span>
+      <div class="ac"><input id="${key}" autocomplete="off" placeholder="e.g. Noida Sector 62, Gurugram Cyber City" value="${esc(bk[key]?.name || '')}"></div>
+      <span class="inline-actions">${to ? '<button type="button" id="gps">◎ Use my location</button>' : ''}<button type="button" data-pick="${key}">📌 Pick on map</button></span></label>
+    <label class="f">Flight number <span class="hint">${to ? 'optional' : `we track your flight – ${ap.freeWaitPickupMin} min free waiting after the pickup time`}</span><input id="flight" maxlength="9" autocomplete="off" placeholder="e.g. AI 101 or 6E 2134" value="${esc(bk.flight || '')}"></label>
+    <div class="alert info small">Fixed airport fare, GST and airport entry/parking included: ${bands} · beyond ${ap.slabs[ap.slabs.length - 1].upToKm} km +${inr(ap.extraPerKm)}/km.${to ? '' : ' Set the pickup time to your landing time.'}</div>`;
+}
+
 function stepTrip(el) {
   const rc = state.config.rateCard;
+  const air = bk.tripType === 'airport';
   el.innerHTML = `<div class="card">
     <div class="row between mb"><h3>Where are you going?</h3>
-      <div class="seg" role="group" aria-label="Trip type"><button type="button" data-tt="oneway" class="${bk.tripType === 'oneway' ? 'on' : ''}">One way</button><button type="button" data-tt="roundtrip" class="${bk.tripType === 'roundtrip' ? 'on' : ''}">Round trip</button><button type="button" data-tt="rental" class="${bk.tripType === 'rental' ? 'on' : ''}">Hourly rental</button></div></div>
+      <div class="seg" role="group" aria-label="Trip type"><button type="button" data-tt="oneway" class="${bk.tripType === 'oneway' ? 'on' : ''}">One way</button><button type="button" data-tt="roundtrip" class="${bk.tripType === 'roundtrip' ? 'on' : ''}">Round trip</button><button type="button" data-tt="airport" class="${bk.tripType === 'airport' ? 'on' : ''}">✈️ Airport</button><button type="button" data-tt="rental" class="${bk.tripType === 'rental' ? 'on' : ''}">Hourly rental</button></div></div>
     ${bk.tripType === 'rental' ? `<div class="pkgs mb" role="radiogroup" aria-label="Rental package">${rc.rentalPackages.map((p) => `<button type="button" role="radio" aria-checked="${bk.rentalPackage === p.key}" data-pkg="${p.key}" class="pkg ${bk.rentalPackage === p.key ? 'on' : ''}"><b>${p.hours} hrs · ${p.km} km</b><span>${p.hours} hours and ${p.km} km included</span><strong>${inr(p.price)}</strong><small>incl. GST</small><span class="pkg-x">Above ${p.km} km: <b>${inr(rc.rentalExtraKm)}/km</b><br>Above ${p.hours} hrs: <b>${inr(rc.rentalExtraHour)}/hr</b></span></button>`).join('')}</div>
       ${(() => { const s = rc.rentalPackages.find((x) => x.key === bk.rentalPackage) || rc.rentalPackages[0]; return `<div class="alert info small mb">Your package includes <b>${s.hours} hours and ${s.km} km</b>. If you travel more than <b>${s.km} km</b>, <b>${inr(rc.rentalExtraKm)} per extra km</b> is added. If you use the car longer than <b>${s.hours} hours</b>, <b>${inr(rc.rentalExtraHour)} per extra hour</b> is added (first ${rc.rentalGraceMin} minutes free). Extras are billed after the trip from the km and time actually used.</div>`; })()}
       <p class="small muted mb">Car + driver at your disposal, for meetings, shopping or city tours, within Delhi NCR. Driver night allowance ${inr(rc.rentalNightAllowance)} if the rental runs into ${rc.nightStartHour}:00–0${rc.nightEndHour}:00. For outstation trips choose <b>Round trip</b>.</p>` : ''}
     <div class="grid">
-      <label class="f">Pickup location <span class="hint">Delhi NCR only</span>
-        <div class="ac"><input id="from" autocomplete="off" placeholder="e.g. IGI Airport T3, Noida Sector 18" value="${esc(bk.from?.name || '')}"></div>
+      ${air ? airportFields(rc) : `<label class="f">Pickup location <span class="hint">Delhi NCR only</span>
+        <div class="ac"><input id="from" autocomplete="off" placeholder="e.g. Noida Sector 18, Connaught Place" value="${esc(bk.from?.name || '')}"></div>
         <span class="inline-actions"><button type="button" id="gps">◎ Use my location</button><button type="button" data-pick="from">📌 Pick on map</button></span></label>
       <label class="f">${bk.tripType === 'rental' ? 'Final drop point <span class="hint">optional – leave empty if you return to the pickup point</span>' : 'Drop location'}
         <div class="ac"><input id="to" autocomplete="off" placeholder="${bk.tripType === 'rental' ? 'e.g. back to pickup, or another NCR address' : 'e.g. Gurugram Cyber City'}" value="${esc(bk.to?.name || '')}"></div>
-        <span class="inline-actions"><button type="button" data-pick="to">📌 Pick on map</button><button type="button" id="swap">⇅ Swap</button></span></label>
+        <span class="inline-actions"><button type="button" data-pick="to">📌 Pick on map</button><button type="button" id="swap">⇅ Swap</button></span></label>`}
       <div class="f"><span>Pickup date & time (IST)</span><div id="when"></div></div>
       <div class="grid g2" ${bk.tripType === 'roundtrip' ? '' : 'hidden'}>
         <label class="f" id="daysWrap">Number of days ${stepper('days', bk.days, 1, 15)}</label>
@@ -150,19 +173,33 @@ function stepTrip(el) {
     <div class="row mt"><button class="btn" data-next>Continue →</button><span class="small muted">${custUser() || bk.source === 'phone' ? 'You will verify your mobile by OTP before payment.' : 'No login needed to see the fare – you will log in or sign up (free) to book.'}</span></div>
   </div>`;
 
-  placeInput($('#from'), (p) => { bk.from = p; saveDraft(); requote(); });
-  placeInput($('#to'), (p) => { bk.to = p; saveDraft(); requote(); });
-  $$('[data-tt]', el).forEach((b) => b.onclick = () => { bk.tripType = b.dataset.tt; saveDraft(); stepTrip(el); requote(); });
+  if ($('#from')) placeInput($('#from'), (p) => { bk.from = p; saveDraft(); requote(); });
+  if ($('#to')) placeInput($('#to'), (p) => { bk.to = p; saveDraft(); requote(); });
+  $$('[data-tt]', el).forEach((b) => b.onclick = () => {
+    const was = bk.tripType; bk.tripType = b.dataset.tt;
+    // Entering the airport tab keeps only the address on the non-airport side; leaving it restores both ends
+    if (bk.tripType === 'airport' && was !== 'airport') { if (bk.airportDir === 'to') bk.to = null; else bk.from = null; }
+    if (was === 'airport' && bk.tripType !== 'airport' && bk.quote?.fare?.airport) { bk.from = bk.from || bk.quote.from; bk.to = bk.to || bk.quote.to; }
+    saveDraft(); stepTrip(el); requote();
+  });
+  $$('[data-adir]', el).forEach((b) => b.onclick = () => {
+    if (b.dataset.adir === bk.airportDir) return;
+    bk.airportDir = b.dataset.adir;
+    if (bk.airportDir === 'from') { bk.to = bk.from; bk.from = null; } else { bk.from = bk.to; bk.to = null; }
+    saveDraft(); stepTrip(el); requote();
+  });
+  if ($('#term')) $('#term').onchange = (e) => { bk.terminal = e.target.value; saveDraft(); requote(); };
+  if ($('#flight')) $('#flight').onchange = (e) => { bk.flight = e.target.value.trim(); saveDraft(); requote(); };
   $$('[data-pkg]', el).forEach((b) => b.onclick = () => { bk.rentalPackage = b.dataset.pkg; saveDraft(); stepTrip(el); requote(); });
-  $('#to').addEventListener('input', (e) => { if (!e.target.value.trim() && bk.to) { bk.to = null; saveDraft(); requote(); } });
+  $('#to')?.addEventListener('input', (e) => { if (!e.target.value.trim() && bk.to) { bk.to = null; saveDraft(); requote(); } });
   const when = dateTimePicker($('#when'), { value: bk.pickupAt, label: 'Pickup date & time', onChange: (v) => { bk.pickupAt = v; saveDraft(); requote(); } });
   if (when.value !== bk.pickupAt) { bk.pickupAt = when.value; saveDraft(); }
-  $('#swap').onclick = () => { [bk.from, bk.to] = [bk.to, bk.from]; saveDraft(); stepTrip(el); requote(); };
+  if ($('#swap')) $('#swap').onclick = () => { [bk.from, bk.to] = [bk.to, bk.from]; saveDraft(); stepTrip(el); requote(); };
   bindSteppers(el, (k, v) => {
     if (k === 'days') bk.days = v; else if (k === 'pax') bk.paxCount = v; else bk.luggage[k] = v;
     saveDraft(); requote();
   });
-  $('#gps').onclick = () => {
+  if ($('#gps')) $('#gps').onclick = () => {
     if (!navigator.geolocation) return toast('Location not supported on this device', true);
     toast('Getting your location…');
     navigator.geolocation.getCurrentPosition(async (pos) => {
@@ -185,8 +222,11 @@ function stepTrip(el) {
   $('[data-next]', el).onclick = () => {
     const err = $('#tripErr');
     const fail = (m) => { err.textContent = m; err.hidden = false; };
-    if (!bk.from) return fail('Choose a pickup location from the suggestions or the map.');
-    if (!bk.to && bk.tripType !== 'rental') return fail('Choose a drop location from the suggestions or the map.');
+    if (air) { if (!(bk.airportDir === 'to' ? bk.from : bk.to)) return fail(`Choose your ${bk.airportDir === 'to' ? 'pickup' : 'drop'} address from the suggestions or the map.`); }
+    else {
+      if (!bk.from) return fail('Choose a pickup location from the suggestions or the map.');
+      if (!bk.to && bk.tripType !== 'rental') return fail('Choose a drop location from the suggestions or the map.');
+    }
     if (!bk.quote) return fail('Fare is still being calculated or the trip is not valid – please check the details above.');
     if (bk.source !== 'phone' && !custUser()) {
       saveDraft();
@@ -203,6 +243,8 @@ function stepTrip(el) {
 
 // ---------- Step 2: passengers & luggage ----------
 function stepPax(el) {
+  const me = custUser();
+  if (me && bk.source !== 'phone' && !bk.passengers[0].name) bk.passengers[0].name = me.name || '';
   el.innerHTML = `<div class="card"><h3 class="mb">Passenger details</h3>
     ${bk.passengers.map((p, i) => `<div class="pax"><div class="pax-head">Passenger ${i + 1}${i === 0 ? ' <span class="badge">Lead</span>' : ''}</div>
       <div class="grid g3">
@@ -236,6 +278,7 @@ function stepPax(el) {
 function stepContact(el) {
   const c = bk.customer;
   const lockContact = bk.source !== 'phone' && !!custUser();
+  const saved = lockContact ? custUser()?.savedId : null;
   setTimeout(() => drawBilling(), 0);
   const types = state.config.idTypes;
   el.innerHTML = `<div class="card"><h3>Contact & identity</h3><p class="small muted mb">Mobile, email and one government photo ID are required for every booking (passenger safety rule).</p>
@@ -243,15 +286,21 @@ function stepContact(el) {
       <label class="f"><span>Booking person's name <span class="req">*</span></span><input id="cn" value="${esc(c.name)}" autocomplete="name"></label>
       <label class="f"><span>Mobile number <span class="req">*</span></span><input id="cp" type="tel" inputmode="numeric" maxlength="14" placeholder="10-digit mobile" value="${esc(c.phone)}" autocomplete="tel-national" ${lockContact ? 'readonly' : ''}><span class="hint">${lockContact ? 'From your account · ' : ''}OTP will be sent here</span></label>
       <label class="f"><span>Email <span class="req">*</span></span><input id="ce" type="email" value="${esc(c.email)}" autocomplete="email" ${lockContact ? 'readonly' : ''}><span class="hint">${lockContact ? 'From your account · ' : ''}Invoice & OTP will be emailed</span></label>
-      <label class="f"><span>ID card type <span class="req">*</span></span><select id="it">${Object.entries(types).map(([k, v]) => `<option value="${k}" ${c.idType === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
-      <label class="f"><span>ID card number <span class="req">*</span></span><input id="in" value="${esc(c.idNumber)}" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="hint" id="ih">${esc(types[c.idType].hint)}</span></label>
-      <label class="f">Upload ID (optional)<input id="idf" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"><span class="hint">JPG/PNG/PDF up to 2.5 MB – speeds up verification</span></label>
+      ${saved ? `<div class="f" style="grid-column:1/-1"><label class="row small consent" style="gap:8px"><input type="checkbox" id="useSaved" ${bk.useSavedId !== false ? 'checked' : ''}> <span>Use my saved ID: <b>${esc(saved.label)} ${esc(saved.masked)}</b></span></label></div>` : ''}
+      <label class="f idf"><span>ID card type <span class="req">*</span></span><select id="it">${Object.entries(types).map(([k, v]) => `<option value="${k}" ${c.idType === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
+      <label class="f idf"><span>ID card number <span class="req">*</span></span><input id="in" value="${esc(c.idNumber)}" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="hint" id="ih">${esc(types[c.idType].hint)}</span></label>
+      <label class="f idf">Upload ID (optional)<input id="idf" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"><span class="hint">JPG/PNG/PDF up to 2.5 MB – speeds up verification</span></label>
     </div>
     <label class="f mt">Notes for driver (optional)<textarea id="nt" maxlength="500" placeholder="Flight no., landmark, child seat request…">${esc(bk.notes)}</textarea></label>
+    ${lockContact ? `<label class="small mt consent idf"><input type="checkbox" id="saveId" ${bk.saveId !== false ? 'checked' : ''}> <span>Save this ID (encrypted) to my account for my next bookings</span></label>` : ''}
     <label class="small mt consent"><input type="checkbox" id="agree"> <span>I confirm the details are correct and agree that Shubh-Travel may store my ID & trip details for passenger safety and invoicing. ID numbers are stored encrypted.</span></label>
     <div id="billBox"></div>
     <div class="alert err" id="cErr" hidden></div>
-    <div class="row mt"><button class="btn btn-ghost" id="back">← Back</button><button class="btn" data-next>Send OTP & Book</button></div></div>`;
+    <div class="row mt"><button class="btn btn-ghost" id="back">← Back</button><button class="btn" data-next>${lockContact ? 'Book & pay →' : 'Send OTP & Book'}</button></div></div>`;
+  const showId = () => $$('.idf', el).forEach((x) => { x.hidden = !!(saved && $('#useSaved')?.checked); });
+  if ($('#useSaved')) $('#useSaved').onchange = (e) => { bk.useSavedId = e.target.checked; saveDraft(); showId(); };
+  if ($('#saveId')) $('#saveId').onchange = (e) => { bk.saveId = e.target.checked; saveDraft(); };
+  showId();
   const bind = (id, fn) => { $(id).oninput = (e) => { fn(e.target.value); saveDraft(); }; };
   bind('#cn', (v) => c.name = v); bind('#cp', (v) => c.phone = v); bind('#ce', (v) => c.email = v); bind('#nt', (v) => bk.notes = v);
   const checkId = debounce(async () => {
@@ -277,16 +326,24 @@ function stepContact(el) {
     if (c.name.trim().length < 2) return fail('Enter your full name.');
     if (!/^[6-9]\d{9}$/.test(c.phone.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').replace(/^0/, ''))) return fail('Enter a valid 10-digit Indian mobile number.');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(c.email.trim())) return fail('Enter a valid email address.');
-    if (c.idNumber.replace(/[\s-]/g, '').length < 6) return fail('Enter your ID card number.');
+    const useSaved = !!(saved && $('#useSaved')?.checked);
+    if (!useSaved && c.idNumber.replace(/[\s-]/g, '').length < 6) return fail('Enter your ID card number.');
     if (!$('#agree').checked) return fail('Please accept the declaration to continue.');
     busy(ev.currentTarget, true, 'Booking…');
     try {
       const r = await api('/api/bookings', { method: 'POST', admin: bk.source === 'phone', body: {
         from: bk.from, to: bk.to, pickupAt: fromLocalInput(bk.pickupAt), tripType: bk.tripType, days: bk.days,
         luggage: bk.luggage, passengers: bk.passengers, customer: c, notes: bk.notes, idDoc, source: bk.source,
-        rentalPackage: bk.tripType === 'rental' ? bk.rentalPackage : undefined, billing: bk.billing, companyId: bk.companyId || undefined,
+        rentalPackage: bk.tripType === 'rental' ? bk.rentalPackage : undefined, billing: bk.billing, companyId: bk.companyId || undefined, ...airBody(),
+        useSavedId: useSaved || undefined, saveId: lockContact ? $('#saveId')?.checked !== false : undefined,
       } });
       bk.booking = r;
+      if (lockContact) api('/api/auth/me').then((me) => store.set('custUser', me)).catch(() => {});
+      // Logged-in customers are already verified: go straight to payment (or done, for company billing)
+      if (r.verified) {
+        if (r.billing === 'company') { store.del('draft'); const id = r.id; bk = null; toast('Booking confirmed and billed to your company ✓'); location.hash = `#/booking/${id}`; return; }
+        setStep(4); return;
+      }
       setStep(3);
     } catch (e) { fail(e.message); busy(ev.currentTarget, false); }
   };

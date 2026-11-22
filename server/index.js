@@ -24,7 +24,7 @@ const CSP = [
 app.use((req, res, next) => {
   res.set({
     'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'SAMEORIGIN',
-    'Content-Security-Policy': CSP, 'Permissions-Policy': 'camera=(), microphone=(), payment=(), geolocation=(self)',
+    'Content-Security-Policy': CSP, 'Permissions-Policy': 'camera=(), microphone=(self), payment=(), geolocation=(self)',
   });
   if (req.secure) res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   next();
@@ -182,7 +182,8 @@ const companyUnpaid = (companyId) => db.prepare(`SELECT COALESCE(SUM(total + CAS
   AND ${istMonth('invoice_at')} NOT IN (SELECT month FROM company_statements WHERE company_id = ? AND paid_at IS NOT NULL)`).get(companyId, companyId).s;
 function publicCustomer(c) {
   const m = membershipOf(c);
-  return { id: c.id, name: decPII(c.name_enc), phone: decPII(c.phone_enc), email: decPII(c.email_enc), company: m ? { id: m.company_id, name: m.company_name, role: m.role } : null };
+  return { id: c.id, name: decPII(c.name_enc), phone: decPII(c.phone_enc), email: decPII(c.email_enc), company: m ? { id: m.company_id, name: m.company_name, role: m.role } : null,
+    savedId: c.id_enc ? { type: c.id_type, label: V.ID_TYPES[c.id_type]?.label, masked: c.id_masked } : null };
 }
 
 // ---------- owner & staff accounts ----------
@@ -249,6 +250,7 @@ function parsePlace(p, label) {
 }
 
 function parseTrip(body) {
+  if (body.tripType === 'airport') return parseAirportTrip(body);
   const rental = body.tripType === 'rental';
   const from = parsePlace(body.from, 'Pickup');
   // Rentals are local (within NCR) and may end where they started, so a drop point is optional
@@ -270,6 +272,28 @@ function parseTrip(body) {
   return { from, to, pickupAt, tripType, days, luggage, car: 'dzire', rentalPackage };
 }
 
+// Airport transfer: one end is an IGI terminal (coordinates from our config, never from the client), the other a Delhi NCR address.
+function parseAirportTrip(body) {
+  const ap = cfg.rateCard.dzire.airport;
+  const dir = body.airportDir === 'from' ? 'from' : 'to';
+  const t = ap.terminals.find((x) => x.key === body.terminal);
+  if (!t) throw bad('Choose the airport terminal');
+  const city = parsePlace(dir === 'to' ? body.from : body.to, dir === 'to' ? 'Pickup' : 'Drop');
+  if (!geo.inNcr(city)) throw bad('Airport transfers are for addresses within Delhi NCR');
+  const term = { name: `${t.name} (IGI, New Delhi)`, lat: t.lat, lng: t.lng, airport: true };
+  const flight = String(body.flight || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  if (flight && !/^[A-Z0-9]{2}\d{1,5}[A-Z]?$/.test(flight)) throw bad('Flight number looks wrong – e.g. AI101 or 6E2134');
+  const pickupAt = new Date(body.pickupAt);
+  if (isNaN(pickupAt)) throw bad('Pickup date & time is required');
+  if (pickupAt.getTime() < Date.now() + 30 * 60000) throw bad('Pickup time must be at least 30 minutes from now');
+  if (pickupAt.getTime() > Date.now() + 90 * 864e5) throw bad('Bookings can be made up to 90 days in advance');
+  const lug = body.luggage || {};
+  const n = (x) => Math.min(10, Math.max(0, parseInt(x, 10) || 0));
+  const luggage = { large: n(lug.large), medium: n(lug.medium), small: n(lug.small), weightKg: Math.min(200, Math.max(0, Number(lug.weightKg) || 0)), description: String(lug.description || '').slice(0, 300) };
+  return { from: dir === 'to' ? city : term, to: dir === 'to' ? term : city, pickupAt, tripType: 'airport', days: 1, luggage, car: 'dzire', rentalPackage: null,
+    airportTrip: { dir, terminal: t.key, flight } };
+}
+
 async function quote(trip, passengers) {
   let route;
   if (trip.tripType === 'rental') {
@@ -280,7 +304,7 @@ async function quote(trip, passengers) {
   const fare = calculateFare({
     distanceKm: route.distanceKm, durationMin: route.durationMin, pickupAt: trip.pickupAt.toISOString(),
     tripType: trip.tripType, days: trip.days, airport: trip.from.airport || trip.to.airport, drop: { lat: trip.to.lat, lng: trip.to.lng },
-    luggage: trip.luggage, passengers, car: trip.car, rentalPackage: trip.rentalPackage,
+    luggage: trip.luggage, passengers, car: trip.car, rentalPackage: trip.rentalPackage, airportTrip: trip.airportTrip,
   });
   return { route, fare };
 }
@@ -435,6 +459,7 @@ app.post('/api/bookings', wrap(async (req, res) => {
   if (name.length < 2 || name.length > 80) throw bad('Enter the full name of the person booking');
   if (!V.validPhone(c.phone)) throw bad('Enter a valid 10-digit Indian mobile number');
   if (!V.validEmail(c.email)) throw bad('Enter a valid email address');
+  if (cust && body.useSavedId && cust.id_enc) { c.idType = cust.id_type; try { c.idNumber = sec.decrypt(cust.id_enc); } catch { throw bad('Your saved ID could not be read – please enter it again'); } }
   const idType = String(c.idType || '');
   if (!V.ID_TYPES[idType]) throw bad('Select an ID card type (Aadhaar, PAN, Driving Licence, Voter ID or Passport)');
   const idNorm = V.normalizeId(idType, c.idNumber);
@@ -486,8 +511,22 @@ app.post('/api/bookings', wrap(async (req, res) => {
     encPII(name), encPII(V.normPhone(c.phone)), encPII(String(c.email).trim().toLowerCase()), idType, sec.encrypt(idNorm), V.maskId(idType, idNorm),
     idCheck.ok ? 1 : 0, docFile, encPII(JSON.stringify(passengers)), JSON.stringify(trip.luggage), encPII(String(body.notes || '').slice(0, 500)),
     cust ? cust.id : null, phoneHash(c.phone), emailHash(c.email), trip.rentalPackage, company ? company.id : null, company ? 'company' : 'personal');
-  logEvent(id, 'created', `Booking created (${admin && body.source === 'phone' ? 'phone booking by admin' : 'website'}${trip.tripType === 'rental' ? `, rental ${fare.packageLabel}` : ''}${company ? `, billed to ${company.name}` : ''})`, who(req));
+  logEvent(id, 'created', `Booking created (${admin && body.source === 'phone' ? 'phone booking by admin' : 'website'}${trip.tripType === 'rental' ? `, rental ${fare.packageLabel}` : ''}${trip.tripType === 'airport' ? `, airport ${fare.airport.dir} ${fare.airport.terminal}${fare.airport.flight ? ', flight ' + fare.airport.flight : ''}` : ''}${company ? `, billed to ${company.name}` : ''})`, who(req));
   if (!idCheck.ok) logEvent(id, 'id_warning', `ID format check: ${idCheck.error}`, who(req));
+  if (cust && body.saveId !== false && !body.useSavedId) {
+    db.prepare('UPDATE customers SET id_type = ?, id_enc = ?, id_masked = ? WHERE id = ?').run(idType, sec.encrypt(idNorm), V.maskId(idType, idNorm), cust.id);
+  }
+  // A logged-in customer's mobile & email were OTP-verified when the account was created, and the booking always uses
+  // that same mobile & email – so no second OTP. Office phone bookings still verify the customer's mobile by OTP.
+  if (cust) {
+    db.prepare("UPDATE bookings SET status='payment_pending', otp_verified_at=? WHERE id=?").run(nowIso(), id);
+    logEvent(id, 'otp', 'Mobile & email already verified (customer account)', who(req));
+    if (company) {
+      confirmCompanyBooking(getBooking(id), who(req));
+      return res.status(201).json({ id, total: fare.total, idCheck: { ok: idCheck.ok, error: idCheck.error }, verified: true, status: 'confirmed', billing: 'company' });
+    }
+    return res.status(201).json({ id, total: fare.total, idCheck: { ok: idCheck.ok, error: idCheck.error }, verified: true, status: 'payment_pending' });
+  }
   const b = getBooking(id);
   const otp = await issueOtp(b);
   res.status(201).json({ id, total: fare.total, idCheck: { ok: idCheck.ok, error: idCheck.error }, otp });

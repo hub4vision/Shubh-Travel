@@ -31,8 +31,8 @@ const PHONE = '9123456780', EMAIL = 'asha.verma@example.com';
   r = await j('/api/auth/register', { method: 'POST', body: { name: 'Asha Verma', phone: PHONE, email: EMAIL, password: 'short' } }); ok(r.s === 400, 'weak password rejected');
   r = await j('/api/auth/register', { method: 'POST', body: { name: 'Asha Verma', phone: PHONE, email: EMAIL, password: 'onlyletters' } }); ok(r.s === 400, 'password without a number rejected');
   r = await j('/api/auth/register', { method: 'POST', body: { name: 'Asha Verma', phone: PHONE, email: EMAIL, password: 'travel2026' } });
-  ok(r.s === 201 && r.d.otp.devOtp, 'register sends OTP');
-  const cid = r.d.customerId, code = r.d.otp.devOtp;
+  ok(r.s === 201 && r.d.otp?.devOtp, 'register sends OTP');
+  const cid = r.d.customerId, code = r.d.otp?.devOtp;
   r = await j('/api/auth/login', { method: 'POST', body: { login: PHONE, password: 'travel2026' } }); ok(r.s === 403 && r.d.needVerify, 'unverified account must verify OTP before login');
   r = await j('/api/auth/verify', { method: 'POST', body: { customerId: cid, code: '000000' } }); ok(r.s === 400, 'wrong account OTP rejected');
   // login above re-issued an OTP (old one invalidated) — use the latest
@@ -52,11 +52,11 @@ const PHONE = '9123456780', EMAIL = 'asha.verma@example.com';
   const bid = r.d.id;
   r = await j(`/api/bookings/${bid}`); ok(r.s === 401, 'booking hidden without login');
   r = await j(`/api/bookings/${bid}`, { c: asha }); ok(r.s === 200 && r.d.customer.phone.endsWith('6780'), 'booking uses account mobile, not the one typed');
-  r = await j(`/api/bookings/${bid}/payment`, { c: asha }); ok(r.s === 400, 'payment blocked before OTP');
+  r = await j(`/api/bookings/${bid}/payment`, { c: asha }); ok(r.s === 200 && r.d.amount > 0, 'logged-in customer goes straight to payment (account mobile already OTP-verified)');
 
   // second customer cannot see it
   let o = await j('/api/auth/register', { method: 'POST', body: { name: 'Ravi Kumar', phone: '9988776655', email: 'ravi@example.com', password: 'ravi2026x' } });
-  o = await j('/api/auth/verify', { method: 'POST', body: { customerId: o.d.customerId, code: o.d.otp.devOtp } });
+  o = await j('/api/auth/verify', { method: 'POST', body: { customerId: o.d.customerId, code: o.d.otp?.devOtp } });
   const ravi = o.d.token;
   r = await j(`/api/bookings/${bid}`, { c: ravi }); ok(r.s === 403, 'other customer cannot open the booking');
   r = await j(`/api/bookings/${bid}/invoice`, { c: ravi }); ok(r.s === 403, 'other customer cannot open the invoice');
@@ -86,7 +86,7 @@ const PHONE = '9123456780', EMAIL = 'asha.verma@example.com';
   r = await j('/api/auth/forgot', { method: 'POST', body: { login: 'nobody@example.com' } }); const generic = r.d.message;
   r = await j('/api/auth/forgot', { method: 'POST', body: { login: EMAIL } });
   ok(r.s === 200 && r.d.message === generic && r.d.otp?.devOtp, 'forgot password: same reply for unknown accounts, OTP for real one');
-  const rc = r.d.otp.devOtp;
+  const rc = r.d.otp?.devOtp;
   r = await j('/api/auth/reset', { method: 'POST', body: { login: EMAIL, code: '111111', password: 'newpass2026' } }); ok(r.s === 400, 'reset with wrong OTP rejected');
   r = await j('/api/auth/reset', { method: 'POST', body: { login: EMAIL, code: rc, password: 'newpass2026' } }); ok(r.s === 200 && r.d.token, 'reset with OTP sets new password');
   const asha2 = r.d.token;

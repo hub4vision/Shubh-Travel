@@ -12,11 +12,11 @@ async function setup(B, phone) {
   const j = mk(B);
   const owner = (await j('/api/admin/login', { method: 'POST', body: { username: 'owner', password: 'admin123' } })).d.token;
   let r = await j('/api/auth/register', { method: 'POST', body: { name: 'Live Tester', phone, email: `live${phone}@example.com`, password: 'live2026x' } });
-  r = await j('/api/auth/verify', { method: 'POST', body: { customerId: r.d.customerId, code: r.d.otp.devOtp } });
+  r = await j('/api/auth/verify', { method: 'POST', body: { customerId: r.d.customerId, code: r.d.otp?.devOtp } });
   const c = r.d.token;
   const book = async () => {
     const b = await j('/api/bookings', { method: 'POST', c, body: { from: { name: 'Connaught Place', lat: 28.6315, lng: 77.2167 }, to: { name: 'Noida Sector 18', lat: 28.5708, lng: 77.3261 }, pickupAt: new Date(Date.now() + 3 * 3600e3).toISOString(), passengers: [{ name: 'Live Tester', age: 40 }], luggage: {}, customer: { name: 'Live Tester', idType: 'pan', idNumber: 'ABCPE1234F' } } });
-    await j(`/api/bookings/${b.d.id}/otp/verify`, { method: 'POST', c, body: { code: b.d.otp.devOtp } });
+    await j(`/api/bookings/${b.d.id}/otp/verify`, { method: 'POST', c, body: { code: b.d.otp?.devOtp } });
     await j(`/api/admin/bookings/${b.d.id}/confirm-payment`, { method: 'POST', t: owner, body: { method: 'UPI', ref: '5' + String(Date.now()).slice(-11) } });
     return b.d.id;
   };

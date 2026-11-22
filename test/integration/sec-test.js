@@ -61,7 +61,7 @@ const j = async (p, o = {}) => {
   const body = { from: { name: 'Connaught Place', lat: 28.6315, lng: 77.2167 }, to: { name: 'Noida Sector 18', lat: 28.5708, lng: 77.3261 }, pickupAt: new Date(Date.now() + 3 * 3600e3).toISOString(),
     passengers: [{ name: 'Test User', age: 30, gender: 'M' }], luggage: {}, customer: { name: 'Test User', phone: '9876543210', email: 't@example.com', idType: 'pan', idNumber: 'ABCPE1234F' }, idDoc: 'data:application/pdf;base64,' + pdf.toString('base64') };
   let reg = await j('/api/auth/register', { method: 'POST', body: { name: 'Test User', phone: '9811122233', email: 'sec@example.com', password: 'secret123' } });
-  reg = await j('/api/auth/verify', { method: 'POST', body: { customerId: reg.d.customerId, code: reg.d.otp.devOtp } });
+  reg = await j('/api/auth/verify', { method: 'POST', body: { customerId: reg.d.customerId, code: reg.d.otp?.devOtp } });
   const CT = { 'X-Customer-Token': reg.d.token };
   r = await j('/api/bookings', { method: 'POST', h: CT, body: { ...body, idDoc: 'data:image/png;base64,' + pdf.toString('base64') } }); ok(r.s === 400, 'upload with wrong file signature rejected');
   r = await j('/api/bookings', { method: 'POST', h: CT, body }); ok(r.s === 201, 'booking with PDF upload created');

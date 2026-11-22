@@ -93,9 +93,13 @@ export function renderHome(main) {
     </div>
     <form class="card" id="quick">
       <h3 class="mb">Get your car fare</h3>
+      <div class="seg qtabs mb" role="group" aria-label="Trip type"><button type="button" data-qt="oneway" class="on">One way</button><button type="button" data-qt="roundtrip">Round trip</button><button type="button" data-qt="airport">✈️ Airport</button><button type="button" data-qt="rental">Hourly</button></div>
       <div class="grid">
-        <label class="f">Pickup<div class="ac"><input id="qf" autocomplete="off" placeholder="Airport, station, area…" required></div></label>
-        <label class="f">Drop<div class="ac"><input id="qt" autocomplete="off" placeholder="Where to?" required></div></label>
+        <div class="f" data-only="airport" hidden><div class="seg" role="group" aria-label="Airport direction"><button type="button" data-qdir="to" class="on">🛫 To airport</button><button type="button" data-qdir="from">🛬 From airport</button></div></div>
+        <label class="f"><span id="qfl">Pickup</span><div class="ac"><input id="qf" autocomplete="off" placeholder="Area, landmark or address…"></div></label>
+        <label class="f" data-hide="airport rental">Drop<div class="ac"><input id="qt" autocomplete="off" placeholder="Where to? e.g. Agra, Gurugram"></div></label>
+        <label class="f" data-only="airport" hidden>Terminal<select id="qterm">${c.rateCard.airport.terminals.map((t) => `<option value="${t.key}">${esc(t.name)} – ${esc(t.note)}</option>`).join('')}</select></label>
+        <label class="f" data-only="rental" hidden>Package<select id="qpkg">${c.rateCard.rentalPackages.map((p) => `<option value="${p.key}" ${p.key === '8h80' ? 'selected' : ''}>${p.hours} hrs / ${p.km} km – ${inr(p.price)}</option>`).join('')}</select></label>
         <div class="f"><span>Pickup date & time (IST)</span><div id="qw"></div></div>
         <button class="btn btn-block" type="submit">See fare & book →</button>
       </div>
@@ -134,15 +138,31 @@ export function renderHome(main) {
       <div class="row mt"><a class="btn" href="#/fleet">View car details</a><a class="btn btn-ghost" href="#/fares">Fare chart</a></div></div></div>
   </section>`;
   fillCarCredits();
-  const q = { from: null, to: null };
+  const q = { from: null, to: null, tt: 'oneway', dir: 'to' };
   placeInput($('#qf'), (p) => (q.from = p));
   placeInput($('#qt'), (p) => (q.to = p));
   const w = dateTimePicker($('#qw'), { value: toLocalInput(new Date(Date.now() + 2 * 3600000)), label: 'Pickup date & time' });
-  $('#quick').onsubmit = (e) => {
+  const form = $('#quick');
+  const show = () => {
+    form.querySelectorAll('[data-qt]').forEach((b) => b.classList.toggle('on', b.dataset.qt === q.tt));
+    form.querySelectorAll('[data-qdir]').forEach((b) => b.classList.toggle('on', b.dataset.qdir === q.dir));
+    form.querySelectorAll('[data-only]').forEach((x) => { x.hidden = x.dataset.only !== q.tt; });
+    form.querySelectorAll('[data-hide]').forEach((x) => { x.hidden = x.dataset.hide.split(' ').includes(q.tt); });
+    $('#qfl').textContent = q.tt === 'airport' ? (q.dir === 'to' ? 'Pickup address' : 'Drop address') : 'Pickup';
+  };
+  form.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-qt]'); if (t) { q.tt = t.dataset.qt; show(); return; }
+    const d = e.target.closest('[data-qdir]'); if (d) { q.dir = d.dataset.qdir; show(); }
+  });
+  form.onsubmit = (e) => {
     e.preventDefault();
-    if (!q.from || !q.to) return toast('Pick both locations from the suggestions', true);
+    if (!q.from) return toast(q.tt === 'airport' ? 'Pick your address from the suggestions' : 'Pick the pickup from the suggestions', true);
+    if (!['airport', 'rental'].includes(q.tt) && !q.to) return toast('Pick the drop from the suggestions', true);
     if (!w.valid) return toast('Choose a pickup time at least 30 minutes from now', true);
-    prefillTrip({ from: q.from, to: q.to, pickupAt: w.value });
+    const base = { tripType: q.tt, pickupAt: w.value };
+    if (q.tt === 'airport') prefillTrip({ ...base, airportDir: q.dir, terminal: $('#qterm').value, from: q.dir === 'to' ? q.from : null, to: q.dir === 'from' ? q.from : null });
+    else if (q.tt === 'rental') prefillTrip({ ...base, from: q.from, to: null, rentalPackage: $('#qpkg').value });
+    else prefillTrip({ ...base, from: q.from, to: q.to });
     location.hash = '#/book';
   };
 }
@@ -205,6 +225,9 @@ export function renderFares(main) {
     <div class="card mt"><h3 class="mb">Hourly rental – car + driver on rent</h3><p class="small muted mb">Within Delhi NCR. Keep the car and driver for meetings, shopping, weddings or a city tour.</p>
       <div class="pkgs">${rc.rentalPackages.map((p) => `<a class="pkg" href="#/book"><b>${p.hours} hrs · ${p.km} km</b><span>${p.hours} hours and ${p.km} km included</span><strong>${inr(p.price)}</strong><small>incl. ${rc.gstPct}% GST</small><span class="pkg-x">Above ${p.km} km: <b>${inr(rc.rentalExtraKm)}/km</b><br>Above ${p.hours} hrs: <b>${inr(rc.rentalExtraHour)}/hr</b></span></a>`).join('')}</div>
       <p class="small mt"><b>More than the package km?</b> ${inr(rc.rentalExtraKm)} is added for every extra km. <b>More than the package hours?</b> ${inr(rc.rentalExtraHour)} is added per extra hour (first ${rc.rentalGraceMin} min free). Example: 8 hrs · 80 km package used for 95 km and 9 hrs 30 min = ${inr(rc.rentalPackages.find((x) => x.key === '8h80').price)} + 15 km × ${inr(rc.rentalExtraKm)} + 2 hrs × ${inr(rc.rentalExtraHour)} = ${inr(rc.rentalPackages.find((x) => x.key === '8h80').price + 15 * rc.rentalExtraKm + 2 * rc.rentalExtraHour)} (GST included). Driver night allowance ${inr(rc.rentalNightAllowance)} if the rental runs into ${rc.nightStartHour}:00–0${rc.nightEndHour}:00 · airport entry ${inr(rc.airportCharge)}.</p></div>
+    <div class="card mt"><h3 class="mb">✈️ Airport transfers – IGI T1, T2, T3</h3><p class="small muted mb">Fixed price by distance, GST and airport entry/parking included. Pickups from the airport include ${rc.airport.freeWaitPickupMin} min free waiting; give your flight number and we track it.</p>
+      <dl class="kv">${rc.airport.slabs.map((s, i) => `<dt>${i ? `${rc.airport.slabs[i - 1].upToKm}–${s.upToKm} km` : `Up to ${s.upToKm} km`}</dt><dd>${inr(s.price)}</dd>`).join('')}<dt>Beyond ${rc.airport.slabs[rc.airport.slabs.length - 1].upToKm} km</dt><dd>+${inr(rc.airport.extraPerKm)}/km</dd><dt>Night pickup</dt><dd>+${inr(rc.nightCharge)}</dd></dl>
+      <a class="btn btn-sm mt" href="#/book?tt=airport">Book an airport cab →</a></div>
     <div class="card mt"><h3 class="mb">Corporate / company accounts</h3><p class="small">Companies get a travel-desk login, employee bookings without paying each time, GST invoices in the company's name and one monthly statement. <a href="#/company">Learn more</a>.</p></div>
     <div class="card mt"><h3 class="mb">Formula</h3>
       <p class="small"><b>City:</b> max(Base + (km − ${rc.includedKm}) × ${inr(rc.perKm)} + minutes × ${inr(rc.perMinute)}, ${inr(rc.minFare)}) → +night ${inr(rc.nightCharge)} → +airport → +extra luggage. GST is already included.</p>
@@ -263,7 +286,8 @@ export async function renderBooking(main, id) {
         <div class="card"><h3 class="mb">Route itinerary</h3>
           <ul class="itin"><li>🟢 <div><b>Pickup</b><br>${esc(b.pickup.name)}<br><span class="small muted">${esc(fmtDT(b.pickupAt))}</span></div></li>
           ${(b.route?.steps || []).map((s) => `<li>↪ <div>${esc(s.maneuver.replace(/^(\w)/, (m) => m.toUpperCase()))} – ${esc(s.name)}</div><span class="km">${s.km} km</span></li>`).join('')}
-          <li>🔴 <div><b>Drop</b><br>${esc(b.drop.name)}<br><span class="small muted">${b.rental ? 'Final drop point (rental)' : `${b.distanceKm} km · ~${mins(b.durationMin)} drive${b.tripType === 'roundtrip' ? ` · round trip, ${b.days} day(s)` : ''}`}</span></div></li></ul></div>
+          <li>🔴 <div><b>Drop</b><br>${esc(b.drop.name)}<br><span class="small muted">${b.rental ? 'Final drop point (rental)' : `${b.distanceKm} km · ~${mins(b.durationMin)} drive${b.tripType === 'roundtrip' ? ` · round trip, ${b.days} day(s)` : ''}`}</span></div></li>
+          ${b.fare?.airport ? `<li>✈️ <div><b>Airport transfer – ${b.fare.airport.dir === 'to' ? 'to' : 'from'} ${esc(b.fare.airport.terminalName)}</b><br><span class="small muted">${b.fare.airport.flight ? `Flight ${esc(b.fare.airport.flight)} · ` : ''}${b.fare.airport.freeWaitMin} min free waiting</span></div></li>` : ''}</ul></div>
       </div>
       <aside>
         ${b.live && !['cancelled'].includes(b.status) ? (() => {
@@ -421,7 +445,7 @@ export async function renderInvoice(main, id) {
         company ? ['Customer (company)', `<b>${esc(v.buyer.name)}</b>${v.buyer.gstin ? `<br>GSTIN ${esc(v.buyer.gstin)}` : ''}${v.buyer.address ? `<br><span class="small muted">${esc(v.buyer.address)}${v.buyer.state ? `, ${esc(v.buyer.state)}` : ''}</span>` : ''}`] : ['Customer name', esc(b.customer.name)],
         company && ['Traveller', esc(b.customer.name)],
         ['Customer pick-up address', esc(b.pickup.name)],
-        ['Trip', `${esc(f.carName)} · ${b.rental ? `Hourly rental ${esc(b.rental.label)}` : `${b.tripType === 'roundtrip' ? `Round trip (${b.days} day)` : 'One way'} to ${esc(dropName)}`} · ${b.passengers.length} passenger(s)`],
+        ['Trip', `${esc(f.carName)} · ${b.rental ? `Hourly rental ${esc(b.rental.label)}` : f.airport ? `Airport transfer ${f.airport.dir === 'to' ? 'to' : 'from'} ${esc(f.airport.terminalName)}${f.airport.flight ? ` (flight ${esc(f.airport.flight)})` : ''}` : `${b.tripType === 'roundtrip' ? `Round trip (${b.days} day)` : 'One way'} to ${esc(dropName)}`} · ${b.passengers.length} passenger(s)`],
       ])}
       <h3 class="mt">Bill details</h3>
       ${billRows(f.lines, f.subtotal, v.tax, f.roundOff, f.total, f.gstIncluded)}

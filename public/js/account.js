@@ -9,7 +9,8 @@ export function renderLogin(main, params) {
   if (custUser()) return go(params);
   const mode = params.get('mode') || 'login';
   const tabs = `<div class="tabs" role="tablist"><button data-m="login" class="${mode === 'login' ? 'on' : ''}">Log in</button><button data-m="register" class="${mode === 'register' ? 'on' : ''}">Create account</button></div>`;
-  const wrap = (inner) => `<div class="wrap" style="max-width:460px"><div class="card">${inner}</div>
+  const nextMsg = { '/book': '🚖 Your trip and fare are saved. Log in – or create a free account in 1 minute – to finish the booking.', '/my': 'Log in to see your bookings, invoices and live tracking.', '/company': 'Log in with the mobile number your company added.' }[(params.get('next') || '').split('?')[0]] || (/^\/(booking|invoice)\//.test(params.get('next') || '') ? 'Log in to see this booking.' : '');
+  const wrap = (inner) => `<div class="wrap" style="max-width:460px"><h1 class="sec-title">${mode === 'register' ? 'Create your account' : 'Log in'}</h1>${nextMsg ? `<div class="alert info small mb">${nextMsg}</div>` : ''}<div class="card">${inner}</div>
     <p class="small muted center mt">Your password is stored only as a secure hash, and your name, mobile and email are stored encrypted.</p></div>`;
   const setMode = (m) => { params.set('mode', m); location.hash = '#/login?' + params.toString(); };
   const err = (m) => { const x = $('#aErr'); x.textContent = m; x.hidden = !m; };
