@@ -1,0 +1,35 @@
+# Render Blueprint: New > Blueprint > pick this repo.
+# Free plan: no persistent disk, so the SQLite DB and ID uploads reset on every redeploy/restart.
+# For real use switch to a paid plan and uncomment the disk block.
+services:
+  - type: web
+    name: shubh-travel
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/config
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: SHOW_OTP
+        value: "1"            # demo only: OTP shown on screen. Set 0 once an SMS/SMTP gateway is configured.
+      - key: ADMIN_PASSWORD
+        generateValue: true   # read it in Render > Environment
+      - key: SECRET_KEY
+        generateValue: true
+      - key: GPS_DEVICE_KEY
+        generateValue: true
+      - key: BUSINESS_PHONE
+        sync: false
+      - key: UPI_ID
+        sync: false
+      - key: BUSINESS_GSTIN
+        sync: false
+    # disk:
+    #   name: data
+    #   mountPath: /opt/render/project/src/data
+    #   sizeGB: 1

@@ -1,0 +1,21 @@
+{
+  "name": "Shubh Travel – Dzire Cabs Delhi NCR",
+  "short_name": "Shubh Travel",
+  "description": "Book GPS-tracked Dzire cabs in Delhi NCR with UPI payment, OTP verification and invoices.",
+  "start_url": "/#/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6f7fb",
+  "theme_color": "#3b1fd1",
+  "categories": ["travel", "navigation"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Book a cab", "url": "/#/book" },
+    { "name": "My bookings", "url": "/#/my" }
+  ]
+}

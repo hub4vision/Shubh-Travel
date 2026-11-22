@@ -1,0 +1,332 @@
+import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, saveBookingToken, state, debounce } from './core.js';
+
+const STEPS = ['Trip & Fare', 'Passengers & Luggage', 'Contact & ID', 'Verify OTP', 'Payment'];
+const blank = () => ({
+  step: 0, from: null, to: null, pickupAt: '', tripType: 'oneway', days: 1, paxCount: 1,
+  luggage: { large: 1, medium: 0, small: 1, weightKg: '', description: '' },
+  passengers: [{ name: '', age: '', gender: '' }],
+  customer: { name: '', phone: '', email: '', idType: 'aadhaar', idNumber: '' },
+  notes: '', quote: null, booking: null,
+});
+let bk = null;
+let map, layers = {};
+
+const saveDraft = () => { const { booking, quote, ...d } = bk; store.set('draft', d); };
+
+export function prefillTrip(p) { bk = { ...blank(), ...(store.get('draft') || {}), ...p, step: 0, booking: null, quote: null }; saveDraft(); }
+
+export function renderBook(main, params) {
+  if (!bk) bk = { ...blank(), ...(store.get('draft') || {}), step: 0, booking: null };
+  if (params.get('source') === 'phone') bk.source = 'phone';
+  if (!bk.pickupAt || new Date(fromLocalInput(bk.pickupAt)) < Date.now() + 30 * 60000) bk.pickupAt = toLocalInput(new Date(Date.now() + 2 * 3600000));
+  main.innerHTML = `<div class="wrap">
+    <h1 class="sec-title">Book your Dzire</h1>
+    <p class="sec-sub">${bk.source === 'phone' ? '<span class="badge warn">Phone booking (admin)</span> ' : ''}Transparent fare · OTP-verified · Pay by UPI · Invoice for every trip</p>
+    <div class="wizard-steps" id="wsteps"></div>
+    <div class="book-layout">
+      <div id="stepBody"></div>
+      <aside class="sticky" id="side">
+        <div class="card"><div id="map" class="map"></div><div id="routeInfo" class="small muted mt"></div></div>
+        <div class="card" id="farePanel"><h3>Fare estimate</h3><p class="muted small mt">Choose pickup, drop and time to see your fare.</p></div>
+      </aside>
+    </div>
+  </div>
+  <div class="mobile-bar" id="mbar"><div><div class="small muted">Total fare</div><div class="amt" id="mbAmt">—</div></div><button class="btn" style="margin-left:auto" id="mbNext">Continue</button></div>`;
+  map = makeMap($('#map'));
+  layers = {};
+  draw();
+}
+
+function setStep(n) { bk.step = n; draw(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+
+function draw() {
+  $('#wsteps').innerHTML = STEPS.map((s, i) => `<div class="${i < bk.step ? 'done' : i === bk.step ? 'cur' : ''}">${i < bk.step ? '✓ ' : ''}${s}</div>`).join('');
+  const body = $('#stepBody');
+  [stepTrip, stepPax, stepContact, stepOtp, stepPay][bk.step](body);
+  drawFare(); drawMap();
+  const mb = $('#mbNext');
+  mb.parentElement.hidden = bk.step > 2;
+  mb.onclick = () => $('#stepBody [data-next]')?.click();
+}
+
+function drawFare() {
+  const fp = $('#farePanel');
+  const q = bk.quote;
+  $('#mbAmt').textContent = q ? inr(q.fare.total) : '—';
+  if (!q) return;
+  fp.innerHTML = `<div class="row between"><h3>Fare details</h3><span class="badge">${q.fare.outstation ? 'Outstation' : 'City'} · ${q.fare.tripType === 'roundtrip' ? 'Round trip' : 'One way'}</span></div>
+    <p class="small muted mb">${esc(q.fare.carName)} · ${q.fare.totalKm} km · ~${mins(q.fare.durationMin)}${q.route.source === 'estimate' ? ' (approx.)' : ''}</p>${fareTable(q.fare)}`;
+}
+
+function drawMap() {
+  if (!map) return;
+  Object.values(layers).forEach((l) => l && map.removeLayer(l));
+  layers = {};
+  if (bk.from) layers.a = L.marker([bk.from.lat, bk.from.lng], { icon: icons.pickup() }).addTo(map).bindTooltip('Pickup: ' + bk.from.name);
+  if (bk.to) layers.b = L.marker([bk.to.lat, bk.to.lng], { icon: icons.drop() }).addTo(map).bindTooltip('Drop: ' + bk.to.name);
+  if (bk.quote?.route?.geometry?.length) layers.r = L.polyline(bk.quote.route.geometry, { color: '#3b1fd1', weight: 5, opacity: 0.8 }).addTo(map);
+  fitAll(map, [layers.a, layers.b, layers.r]);
+  const ri = $('#routeInfo');
+  ri.innerHTML = bk.quote ? `🛣️ ${bk.quote.route.distanceKm.toFixed(1)} km one way · ⏱️ ~${mins(bk.quote.route.durationMin)} with traffic${bk.quote.route.source === 'estimate' ? ' · <span class="badge warn">approximate – live routing unavailable</span>' : ''}`
+    : 'Tip: tap “Pick on map” then tap the map to set an exact point.';
+}
+
+let quoteSeq = 0;
+const requote = debounce(async () => {
+  bk.quote = null; drawFare();
+  const err = $('#tripErr');
+  if (!bk.from || !bk.to || !bk.pickupAt) { drawMap(); return; }
+  const seq = ++quoteSeq;
+  $('#farePanel').innerHTML = '<h3>Fare details</h3><p class="mt"><span class="spinner"></span> Calculating route & fare…</p>';
+  try {
+    const q = await api('/api/quote', { method: 'POST', body: { from: bk.from, to: bk.to, pickupAt: fromLocalInput(bk.pickupAt), tripType: bk.tripType, days: bk.days, passengers: bk.paxCount, luggage: bk.luggage } });
+    if (seq !== quoteSeq) return;
+    bk.quote = q; if (err) err.hidden = true;
+  } catch (e) {
+    if (seq !== quoteSeq) return;
+    if (err) { err.textContent = e.message; err.hidden = false; }
+    $('#farePanel').innerHTML = `<h3>Fare details</h3><div class="alert err">${esc(e.message)}</div>`;
+  }
+  drawMap(); drawFare();
+}, 350);
+
+function stepper(name, val, min, max) {
+  return `<div class="stepper" data-st="${name}" data-min="${min}" data-max="${max}"><button type="button" data-d="-1" aria-label="Decrease">−</button><output>${val}</output><button type="button" data-d="1" aria-label="Increase">+</button></div>`;
+}
+function bindSteppers(root, onChange) {
+  $$('.stepper', root).forEach((s) => s.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const o = $('output', s); const v = Math.min(+s.dataset.max, Math.max(+s.dataset.min, +o.value + +b.dataset.d));
+    o.value = v; onChange(s.dataset.st, v);
+  }));
+}
+
+// ---------- Step 1: trip ----------
+function stepTrip(el) {
+  const rc = state.config.rateCard;
+  el.innerHTML = `<div class="card">
+    <div class="row between mb"><h3>Where are you going?</h3>
+      <div class="seg" role="group" aria-label="Trip type"><button type="button" data-tt="oneway" class="${bk.tripType === 'oneway' ? 'on' : ''}">One way</button><button type="button" data-tt="roundtrip" class="${bk.tripType === 'roundtrip' ? 'on' : ''}">Round trip</button></div></div>
+    <div class="grid">
+      <label class="f">Pickup location <span class="hint">Delhi NCR only</span>
+        <div class="ac"><input id="from" autocomplete="off" placeholder="e.g. IGI Airport T3, Noida Sector 18" value="${esc(bk.from?.name || '')}"></div>
+        <span class="inline-actions"><button type="button" id="gps">◎ Use my location</button><button type="button" data-pick="from">📌 Pick on map</button></span></label>
+      <label class="f">Drop location
+        <div class="ac"><input id="to" autocomplete="off" placeholder="e.g. Gurugram Cyber City" value="${esc(bk.to?.name || '')}"></div>
+        <span class="inline-actions"><button type="button" data-pick="to">📌 Pick on map</button><button type="button" id="swap">⇅ Swap</button></span></label>
+      <div class="grid g2">
+        <label class="f">Pickup date & time (IST)<input type="datetime-local" id="when" value="${esc(bk.pickupAt)}" min="${toLocalInput(new Date(Date.now() + 30 * 60000))}"></label>
+        <label class="f" ${bk.tripType === 'roundtrip' ? '' : 'hidden'} id="daysWrap">Number of days ${stepper('days', bk.days, 1, 15)}</label>
+      </div>
+      <div class="grid g2">
+        <label class="f">Passengers <span class="hint">Dzire seats up to ${rc.seats}</span>${stepper('pax', bk.paxCount, 1, rc.seats)}</label>
+        <div></div>
+      </div>
+      <fieldset class="pax"><legend class="small muted" style="padding:0 6px">Luggage <span class="hint">· free: ${rc.luggage.large} large + ${rc.luggage.small} small bags, extra ₹${rc.extraLuggagePerBag}/bag</span></legend>
+        <div class="grid g3">
+          <label class="f">Large (suitcase 24"+)${stepper('large', bk.luggage.large, 0, 6)}</label>
+          <label class="f">Medium (cabin trolley)${stepper('medium', bk.luggage.medium, 0, 6)}</label>
+          <label class="f">Small (backpack / handbag)${stepper('small', bk.luggage.small, 0, 8)}</label>
+        </div>
+      </fieldset>
+    </div>
+    <div class="alert err" id="tripErr" hidden></div>
+    <div class="row mt"><button class="btn" data-next>Continue →</button><span class="small muted">You will verify your mobile by OTP before payment.</span></div>
+  </div>`;
+
+  placeInput($('#from'), (p) => { bk.from = p; saveDraft(); requote(); });
+  placeInput($('#to'), (p) => { bk.to = p; saveDraft(); requote(); });
+  $$('[data-tt]', el).forEach((b) => b.onclick = () => { bk.tripType = b.dataset.tt; saveDraft(); stepTrip(el); requote(); });
+  $('#when').onchange = (e) => { bk.pickupAt = e.target.value; saveDraft(); requote(); };
+  $('#swap').onclick = () => { [bk.from, bk.to] = [bk.to, bk.from]; saveDraft(); stepTrip(el); requote(); };
+  bindSteppers(el, (k, v) => {
+    if (k === 'days') bk.days = v; else if (k === 'pax') bk.paxCount = v; else bk.luggage[k] = v;
+    saveDraft(); requote();
+  });
+  $('#gps').onclick = () => {
+    if (!navigator.geolocation) return toast('Location not supported on this device', true);
+    toast('Getting your location…');
+    navigator.geolocation.getCurrentPosition(async (pos) => {
+      const p = await api(`/api/reverse?lat=${pos.coords.latitude}&lng=${pos.coords.longitude}`).catch(() => null);
+      if (p) { bk.from = p; $('#from').value = p.name; saveDraft(); requote(); }
+    }, () => toast('Location permission denied – type the pickup instead', true), { enableHighAccuracy: true, timeout: 10000 });
+  };
+  $$('[data-pick]', el).forEach((b) => b.onclick = () => {
+    if (!map) return;
+    const which = b.dataset.pick;
+    toast(`Tap on the map to set the ${which === 'from' ? 'pickup' : 'drop'} point`);
+    $('#map').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    map.getContainer().style.cursor = 'crosshair';
+    map.once('click', async (e) => {
+      map.getContainer().style.cursor = '';
+      const p = await api(`/api/reverse?lat=${e.latlng.lat}&lng=${e.latlng.lng}`).catch(() => ({ name: `Pinned (${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)})`, lat: e.latlng.lat, lng: e.latlng.lng }));
+      bk[which] = p; const inp = $('#' + which); if (inp) inp.value = p.name; saveDraft(); requote();
+    });
+  });
+  $('[data-next]', el).onclick = () => {
+    const err = $('#tripErr');
+    const fail = (m) => { err.textContent = m; err.hidden = false; };
+    if (!bk.from) return fail('Choose a pickup location from the suggestions or the map.');
+    if (!bk.to) return fail('Choose a drop location from the suggestions or the map.');
+    if (!bk.quote) return fail('Fare is still being calculated or the trip is not valid – please check the details above.');
+    while (bk.passengers.length < bk.paxCount) bk.passengers.push({ name: '', age: '', gender: '' });
+    bk.passengers.length = bk.paxCount;
+    saveDraft(); setStep(1);
+  };
+  if (!bk.quote) requote();
+}
+
+// ---------- Step 2: passengers & luggage ----------
+function stepPax(el) {
+  el.innerHTML = `<div class="card"><h3 class="mb">Passenger details</h3>
+    ${bk.passengers.map((p, i) => `<div class="pax"><div class="pax-head">Passenger ${i + 1}${i === 0 ? ' <span class="badge">Lead</span>' : ''}</div>
+      <div class="grid g3">
+        <label class="f">Full name <span class="req">*</span><input data-p="${i}" data-k="name" value="${esc(p.name)}" autocomplete="${i === 0 ? 'name' : 'off'}"></label>
+        <label class="f">Age <span class="req">*</span><input data-p="${i}" data-k="age" type="number" inputmode="numeric" min="0" max="120" value="${esc(p.age)}"></label>
+        <label class="f">Gender<select data-p="${i}" data-k="gender"><option value="">Select</option><option value="M" ${p.gender === 'M' ? 'selected' : ''}>Male</option><option value="F" ${p.gender === 'F' ? 'selected' : ''}>Female</option><option value="O" ${p.gender === 'O' ? 'selected' : ''}>Other</option></select></label>
+      </div></div>`).join('')}
+    <p class="small muted">Need more seats? A Dzire carries up to ${state.config.rateCard.seats} passengers. <a href="#/book" id="backTrip">Change count</a></p>
+    <h3 class="mt2 mb">Luggage record</h3>
+    <div class="grid g2">
+      <div class="kv"><dt>Large bags</dt><dd>${bk.luggage.large}</dd><dt>Medium bags</dt><dd>${bk.luggage.medium}</dd><dt>Small bags</dt><dd>${bk.luggage.small}</dd></div>
+      <label class="f">Approx. total weight (kg)<input id="lw" type="number" inputmode="decimal" min="0" max="200" value="${esc(bk.luggage.weightKg)}"></label>
+    </div>
+    <label class="f mt">Luggage description <span class="hint">colour, brand, fragile items – helps us record and match your bags</span><textarea id="ld" maxlength="300">${esc(bk.luggage.description)}</textarea></label>
+    <div class="alert err" id="paxErr" hidden></div>
+    <div class="row mt"><button class="btn btn-ghost" id="back">← Back</button><button class="btn" data-next>Continue →</button></div></div>`;
+  $$('[data-p]', el).forEach((i) => i.oninput = i.onchange = () => { bk.passengers[+i.dataset.p][i.dataset.k] = i.value; saveDraft(); });
+  $('#lw').oninput = (e) => { bk.luggage.weightKg = e.target.value; saveDraft(); };
+  $('#ld').oninput = (e) => { bk.luggage.description = e.target.value; saveDraft(); };
+  $('#back').onclick = () => setStep(0);
+  $('#backTrip').onclick = (e) => { e.preventDefault(); setStep(0); };
+  $('[data-next]', el).onclick = () => {
+    const bad = bk.passengers.findIndex((p) => p.name.trim().length < 2 || !(+p.age > 0 && +p.age <= 120));
+    if (bad >= 0) { const e = $('#paxErr'); e.textContent = `Enter name and age for passenger ${bad + 1}.`; e.hidden = false; return; }
+    if (!bk.customer.name) bk.customer.name = bk.passengers[0].name;
+    saveDraft(); setStep(2);
+  };
+}
+
+// ---------- Step 3: contact & ID ----------
+function stepContact(el) {
+  const c = bk.customer;
+  const types = state.config.idTypes;
+  el.innerHTML = `<div class="card"><h3>Contact & identity</h3><p class="small muted mb">Mobile, email and one government photo ID are required for every booking (passenger safety rule).</p>
+    <div class="grid g2">
+      <label class="f">Booking person's name <span class="req">*</span><input id="cn" value="${esc(c.name)}" autocomplete="name"></label>
+      <label class="f">Mobile number <span class="req">*</span><input id="cp" type="tel" inputmode="numeric" maxlength="14" placeholder="10-digit mobile" value="${esc(c.phone)}" autocomplete="tel-national"><span class="hint">OTP will be sent here</span></label>
+      <label class="f">Email <span class="req">*</span><input id="ce" type="email" value="${esc(c.email)}" autocomplete="email"><span class="hint">Invoice & OTP will be emailed</span></label>
+      <label class="f">ID card type <span class="req">*</span><select id="it">${Object.entries(types).map(([k, v]) => `<option value="${k}" ${c.idType === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
+      <label class="f">ID card number <span class="req">*</span><input id="in" value="${esc(c.idNumber)}" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="hint" id="ih">${esc(types[c.idType].hint)}</span></label>
+      <label class="f">Upload ID (optional)<input id="idf" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"><span class="hint">JPG/PNG/PDF up to 2.5 MB – speeds up verification</span></label>
+    </div>
+    <label class="f mt">Notes for driver (optional)<textarea id="nt" maxlength="500" placeholder="Flight no., landmark, child seat request…">${esc(bk.notes)}</textarea></label>
+    <label class="row small mt" style="align-items:flex-start;gap:8px"><input type="checkbox" id="agree" style="width:auto;min-height:auto;margin-top:3px"> <span>I confirm the details are correct and agree that Shubh Travel may store my ID & trip details for passenger safety and invoicing. ID numbers are stored encrypted.</span></label>
+    <div class="alert err" id="cErr" hidden></div>
+    <div class="row mt"><button class="btn btn-ghost" id="back">← Back</button><button class="btn" data-next>Send OTP & Book</button></div></div>`;
+  const bind = (id, fn) => { $(id).oninput = (e) => { fn(e.target.value); saveDraft(); }; };
+  bind('#cn', (v) => c.name = v); bind('#cp', (v) => c.phone = v); bind('#ce', (v) => c.email = v); bind('#nt', (v) => bk.notes = v);
+  const checkId = debounce(async () => {
+    const h = $('#ih'); if (!c.idNumber.trim()) { h.className = 'hint'; h.textContent = types[c.idType].hint; return; }
+    const r = await api('/api/validate-id', { method: 'POST', body: { type: c.idType, number: c.idNumber } }).catch(() => null);
+    if (!r) return;
+    h.className = 'hint ' + (r.ok ? 'ok' : 'err');
+    h.textContent = r.ok ? `✓ Valid format (${r.masked})` : `⚠ ${r.error} – you can still continue; we'll verify manually`;
+  }, 400);
+  $('#it').onchange = (e) => { c.idType = e.target.value; saveDraft(); checkId(); $('#ih').textContent = types[c.idType].hint; };
+  $('#in').oninput = (e) => { c.idNumber = e.target.value; checkId(); };
+  if (c.idNumber) checkId();
+  let idDoc = null;
+  $('#idf').onchange = (e) => {
+    const f = e.target.files[0]; idDoc = null; if (!f) return;
+    if (f.size > 2.5 * 1024 * 1024) { toast('File too large – max 2.5 MB', true); e.target.value = ''; return; }
+    const r = new FileReader(); r.onload = () => (idDoc = r.result); r.readAsDataURL(f);
+  };
+  $('#back').onclick = () => setStep(1);
+  $('[data-next]', el).onclick = async (ev) => {
+    const err = $('#cErr'); err.hidden = true;
+    const fail = (m) => { err.textContent = m; err.hidden = false; };
+    if (c.name.trim().length < 2) return fail('Enter your full name.');
+    if (!/^[6-9]\d{9}$/.test(c.phone.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').replace(/^0/, ''))) return fail('Enter a valid 10-digit Indian mobile number.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(c.email.trim())) return fail('Enter a valid email address.');
+    if (c.idNumber.replace(/[\s-]/g, '').length < 6) return fail('Enter your ID card number.');
+    if (!$('#agree').checked) return fail('Please accept the declaration to continue.');
+    busy(ev.currentTarget, true, 'Booking…');
+    try {
+      const r = await api('/api/bookings', { method: 'POST', admin: bk.source === 'phone', body: {
+        from: bk.from, to: bk.to, pickupAt: fromLocalInput(bk.pickupAt), tripType: bk.tripType, days: bk.days,
+        luggage: bk.luggage, passengers: bk.passengers, customer: c, notes: bk.notes, idDoc, source: bk.source,
+      } });
+      bk.booking = r; saveBookingToken(r.id, r.token);
+      setStep(3);
+    } catch (e) { fail(e.message); busy(ev.currentTarget, false); }
+  };
+}
+
+// ---------- Step 4: OTP ----------
+function stepOtp(el) {
+  const b = bk.booking;
+  const phone = bk.customer.phone.replace(/\D/g, '').slice(-10);
+  el.innerHTML = `<div class="card center">
+    <h3>Verify your booking</h3>
+    <p class="muted mt">Booking <b>${esc(b.id)}</b> is reserved. Enter the 6-digit OTP sent to <b>+91 ${esc(phone.replace(/^(\d{2})\d{4}/, '$1XXXX'))}</b> and <b>${esc(bk.customer.email)}</b>.</p>
+    ${b.idCheck && !b.idCheck.ok ? `<div class="alert warn small">ID format looks unusual (${esc(b.idCheck.error)}). Our team will verify it before the trip.</div>` : ''}
+    <div id="devOtp"></div>
+    <input id="otp" class="otp-input mt" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" aria-label="OTP">
+    <div class="alert err" id="oErr" hidden></div>
+    <div class="row mt" style="justify-content:center"><button class="btn" id="verify">Verify OTP</button><button class="btn btn-ghost" id="resend" disabled>Resend</button></div>
+    <p class="small muted mt">Didn't get it? Check spam folder, or call <a href="tel:${esc(state.config.business.phone)}">${esc(state.config.business.phone)}</a>.</p></div>`;
+  const showDev = (o) => { if (o?.devOtp) $('#devOtp').innerHTML = `<div class="alert info small">Test mode (no SMS gateway configured): your OTP is <b>${esc(o.devOtp)}</b></div>`; };
+  showDev(b.otp);
+  let left = 30; const rs = $('#resend');
+  const tick = () => { rs.textContent = left > 0 ? `Resend in ${left}s` : 'Resend OTP'; rs.disabled = left > 0; if (left-- > 0) rs._t = setTimeout(tick, 1000); };
+  tick();
+  rs.onclick = async () => {
+    try { const o = await api(`/api/bookings/${b.id}/otp/resend`, { method: 'POST', token: b.token, body: {} }); showDev(o); toast('New OTP sent'); left = 30; tick(); }
+    catch (e) { toast(e.message, true); }
+  };
+  const otp = $('#otp'); otp.focus();
+  otp.oninput = () => { otp.value = otp.value.replace(/\D/g, ''); if (otp.value.length === 6) $('#verify').click(); };
+  $('#verify').onclick = async (ev) => {
+    const err = $('#oErr'); err.hidden = true;
+    if (otp.value.length !== 6) { err.textContent = 'Enter the 6-digit OTP'; err.hidden = false; return; }
+    busy(ev.currentTarget, true, 'Verifying…');
+    try { await api(`/api/bookings/${b.id}/otp/verify`, { method: 'POST', token: b.token, body: { code: otp.value } }); clearTimeout(rs._t); toast('Verified ✓'); setStep(4); }
+    catch (e) { err.textContent = e.message; err.hidden = false; busy(ev.currentTarget, false); }
+  };
+}
+
+// ---------- Step 5: payment ----------
+async function stepPay(el) {
+  const b = bk.booking;
+  el.innerHTML = '<div class="card center"><span class="spinner"></span> Preparing UPI payment…</div>';
+  try {
+    const p = await api(`/api/bookings/${b.id}/payment`, { token: b.token });
+    const biz = state.config.business;
+    el.innerHTML = `<div class="card center">
+      <h3>Pay by UPI</h3>
+      <div class="amount mt">${inr(p.amount)}</div>
+      <p class="small muted">Booking ${esc(b.id)} · ${esc(fmtDT(fromLocalInput(bk.pickupAt)))}</p>
+      <img class="qr" src="${p.qr}" alt="UPI QR code for ${inr(p.amount)} to ${esc(p.upiId)}">
+      <p class="small">Scan with any UPI app (GPay, PhonePe, Paytm, BHIM)</p>
+      <a class="btn btn-acc mt" href="${esc(p.upiLink)}">Open UPI app to pay</a>
+      <p class="small muted mt">UPI ID: <b>${esc(p.upiId)}</b> <button class="linkbtn small" id="cp">Copy</button> · Payee: ${esc(p.payee)}</p>
+      <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
+      <label class="f" style="text-align:left">After paying, enter the UPI transaction ID / UTR (12 digits) <input id="utr" inputmode="text" maxlength="22" autocapitalize="characters" placeholder="e.g. 412345678901"></label>
+      <div class="alert err" id="pErr" hidden></div>
+      <button class="btn btn-block mt" id="paid">I have paid – confirm booking</button>
+      <p class="small muted mt">After payment you can also <a href="tel:${esc(biz.phone)}">call ${esc(biz.phone)}</a> or <a href="https://wa.me/${esc(biz.whatsapp)}?text=${encodeURIComponent('Booking ' + b.id + ' – payment done')}" target="_blank" rel="noopener">WhatsApp us</a> to share extra travel information. Your GST invoice is issued as soon as payment is verified.</p>
+    </div>`;
+    $('#cp').onclick = () => navigator.clipboard?.writeText(p.upiId).then(() => toast('UPI ID copied'));
+    $('#paid').onclick = async (ev) => {
+      const err = $('#pErr'); err.hidden = true;
+      busy(ev.currentTarget, true, 'Submitting…');
+      try {
+        await api(`/api/bookings/${b.id}/payment`, { method: 'POST', token: b.token, body: { ref: $('#utr').value.trim() } });
+        store.del('draft'); const id = b.id; bk = null;
+        toast('Payment submitted – we are verifying it');
+        location.hash = `#/booking/${id}`;
+      } catch (e) { err.textContent = e.message; err.hidden = false; busy(ev.currentTarget, false); }
+    };
+  } catch (e) { el.innerHTML = `<div class="card"><div class="alert err">${esc(e.message)}</div></div>`; }
+}

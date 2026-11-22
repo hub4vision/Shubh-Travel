@@ -1,0 +1,78 @@
+const fs = require('fs');
+const path = require('path');
+
+// Minimal .env loader (no dependency)
+const envFile = path.join(__dirname, '..', '.env');
+if (fs.existsSync(envFile)) {
+  for (const line of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
+    if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+  }
+}
+const env = process.env;
+
+module.exports = {
+  port: Number(env.PORT || 3000),
+  devMode: env.NODE_ENV !== 'production',
+  // In dev mode the OTP is returned in the API response and printed to the console
+  // so the flow can be tested without an SMS/email provider.
+  showOtp: env.SHOW_OTP ? env.SHOW_OTP === '1' : env.NODE_ENV !== 'production',
+  adminPassword: env.ADMIN_PASSWORD || 'admin123',
+  secretKey: env.SECRET_KEY || 'change-this-secret-key-in-production',
+  gpsDeviceKey: env.GPS_DEVICE_KEY || 'gps-demo-key',
+  osrmUrl: env.OSRM_URL || 'https://router.project-osrm.org',
+  nominatimUrl: env.NOMINATIM_URL || 'https://nominatim.openstreetmap.org',
+
+  business: {
+    name: 'Shubh Travel',
+    tagline: 'Safe, GPS-tracked Dzire cabs across Delhi NCR',
+    phone: env.BUSINESS_PHONE || '+91-9999999999',
+    whatsapp: env.BUSINESS_WHATSAPP || '919999999999',
+    email: env.BUSINESS_EMAIL || 'bookings@shubhtravel.example',
+    address: env.BUSINESS_ADDRESS || 'New Delhi, Delhi NCR, India',
+    gstin: env.BUSINESS_GSTIN || '07XXXXX0000X1ZX',
+    upiId: env.UPI_ID || 'shubhtravel@upi',
+    upiName: env.UPI_NAME || 'Shubh Travel',
+    serviceArea: 'Delhi NCR',
+  },
+
+  sms: { // Generic HTTP SMS gateway (MSG91 / Fast2SMS / Twilio etc.). {phone} and {message} are replaced.
+    url: env.SMS_API_URL || '',
+    method: env.SMS_API_METHOD || 'GET',
+    headers: env.SMS_API_HEADERS ? JSON.parse(env.SMS_API_HEADERS) : {},
+  },
+  smtp: {
+    host: env.SMTP_HOST || '',
+    port: Number(env.SMTP_PORT || 587),
+    user: env.SMTP_USER || '',
+    pass: env.SMTP_PASS || '',
+    from: env.SMTP_FROM || 'Shubh Travel <no-reply@shubhtravel.example>',
+  },
+
+  // Rate card. All amounts in INR. Edit here (or via env) to change pricing.
+  rateCard: {
+    dzire: {
+      name: 'Maruti Suzuki Dzire',
+      baseFare: 100,          // flag-down, includes first 2 km
+      includedKm: 2,
+      perKm: 13,              // city rate per km after included km
+      outstationPerKm: 11,    // per km when trip distance > outstationThresholdKm
+      outstationThresholdKm: 80,
+      outstationMinKm: 250,   // minimum billable km per day for outstation round trips
+      perMinute: 1.5,         // ride-time charge
+      minFare: 350,
+      nightSurchargePct: 25,  // 22:00 – 06:00 pickups
+      nightStartHour: 22,
+      nightEndHour: 6,
+      driverAllowancePerDay: 300, // outstation only
+      airportCharge: 150,     // parking/entry when pickup or drop is an airport
+      waitingFreeMin: 15,
+      waitingPerMin: 2,
+      extraLuggagePerBag: 50, // beyond included luggage allowance
+      roundTripFactor: 2,
+      gstPct: 5,              // GST on passenger transport by cab (no ITC)
+      seats: 4,
+      luggage: { large: 2, small: 2 },
+    },
+  },
+};

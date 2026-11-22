@@ -1,0 +1,57 @@
+# Shubh Travel – Dzire cab booking for Delhi NCR
+
+A website that also installs as a phone app (PWA) on Android, iPhone and desktop browsers. One Node.js server, no build step.
+
+## Features
+| Requirement | How it works |
+|---|---|
+| Car details | `#/fleet` page for the Maruti Dzire: seats, luggage, features, rates |
+| Delhi NCR first | Pickup must be inside the NCR area; drop can be outstation (Agra, Jaipur, …) |
+| Auto fare from source → destination | Real road distance & time from OSRM (OpenStreetMap). If OSRM is down, straight-line distance × 1.35 is used instead. Rules are in `server/config.js` → `rateCard` |
+| Passenger & luggage record | Name, age and gender for each passenger (max 4); large/medium/small bags, weight and a description are stored with the booking |
+| Mandatory contact + ID | Mobile, email, and one ID (Aadhaar / PAN / DL / Voter ID / Passport) are required. ID numbers are AES-256 encrypted in the DB and masked on screen |
+| ID validation (optional) | Format/checksum checks: Aadhaar Verhoeff, PAN, DL state/year, EPIC, passport. A bad format shows a warning but does not block the booking. You can upload an ID document, and the owner can mark the ID as verified |
+| Booking OTP | 6-digit OTP sent to mobile and email. It expires in 5 min, allows 5 attempts, has a 30 s resend cooldown and a cap of 6 sends |
+| UPI payment | UPI QR code and an "open UPI app" deep link with the exact amount. The customer enters the UTR and the owner verifies it. The owner can also mark a booking paid (cash or phone booking) |
+| Invoice | Issued automatically when payment is confirmed (`SHT/2026-27/00001`). GST tax invoice with CGST+SGST or IGST and SAC 996412; print/Save as PDF |
+| GPS tracking | The car's GPS posts its position to the server. Customers see live position, ETA, planned route and the path driven. The owner can track any car by number, with history and replay |
+| Book on call | Call/WhatsApp buttons everywhere; **+ Phone booking** in the owner dashboard (the customer reads the OTP out over the phone) |
+
+## Run locally
+```
+npm install
+npm start            # http://localhost:3000
+npm test             # fare + ID validation unit tests
+```
+Owner dashboard: `#/admin` (default password `admin123` – change it in `.env`).
+In dev mode the OTP is shown on screen and printed in the server console because no SMS gateway is configured yet.
+
+### Simulate the car moving
+1. Make a booking, confirm payment in `#/admin`, assign `DL1CAB1234`, then click **Start trip**.
+2. `npm run simulate -- <BOOKING_ID>` drives the demo Dzire along that booking's route.
+3. Open the booking page or **Owner → Track by car number** to watch it.
+
+## Connect the real GPS
+Set the car's **GPS device ID** in Owner → Fleet & GPS, then use one of these:
+- **GPS tracker or Traccar server:** forward positions (OsmAnd protocol) to `https://<domain>/gps/osmand?id=<deviceId>&lat=&lon=&timestamp=&speed=&bearing=`.
+- **Driver's phone:** install the free *Traccar Client* app (Android/iOS), set server URL `https://<domain>/gps/osmand` and identifier = device ID.
+- **Vendor API/webhook:** `POST /api/gps/ping`, header `X-Device-Key: <GPS_DEVICE_KEY>`, body `{deviceId, lat, lng, speed, heading, ts}` (a single object or an array).
+
+## Go-live checklist
+1. Copy `.env.example` to `.env` and set the admin password, secret key, UPI ID, phone, GSTIN, and SMS/SMTP gateway. Set `SHOW_OTP=0`.
+2. Host on any Node 22.13+ server (Render, Railway, a VPS, etc.) behind HTTPS. HTTPS is required for PWA install and GPS location. Back up the `data/` folder (SQLite DB + ID uploads).
+3. Have a CA check the GST treatment (5 % without ITC vs 12 % with ITC; place-of-supply rule in `placeOfSupply()`).
+4. For high traffic, self-host OSRM/Nominatim or switch to a paid maps API. The public OpenStreetMap servers have fair-use limits.
+5. Optional: automatic payment confirmation through a gateway (Razorpay/Cashfree UPI) and DigiLocker/API Setu for verified ID ownership. Hook: `verifyIdOnline()` in `server/validate.js`.
+
+## Mobile apps
+- **Now:** open the site on a phone. On Android, Chrome offers **Install app**. On iPhone, use Safari → Share → **Add to Home Screen**. It runs full-screen with its own icon.
+- **Play Store / App Store:** wrap the same site with Capacitor (`npx cap init`, `server.url` = your domain) or a Trusted Web Activity (Android). You need Android Studio, and Xcode on a Mac, plus developer accounts.
+
+## Structure
+```
+server/  index.js (API), fare.js, geo.js (routing/places), validate.js (ID/phone), security.js, notify.js (SMS/email), db.js (SQLite), config.js
+public/  index.html, css/, js/ (core, booking wizard, pages, admin), sw.js, manifest
+scripts/ simulate-gps.js
+test/    unit tests
+```

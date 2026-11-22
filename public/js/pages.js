@@ -1,0 +1,254 @@
+import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, fmtD, fmtT, state, statusBadge, bookingToken, saveBookingToken } from './core.js';
+import { prefillTrip } from './booking.js';
+
+const carSvg = `<svg viewBox="0 0 400 170" role="img" aria-label="Sedan illustration" style="width:100%;height:auto">
+  <ellipse cx="200" cy="150" rx="170" ry="10" fill="#0002"/>
+  <path d="M40 118c0-16 8-26 26-30l52-10 40-36c8-6 18-10 30-10h84c14 0 24 4 34 14l30 30 34 6c16 3 26 14 26 30v12c0 8-6 14-14 14H54c-8 0-14-6-14-14z" fill="#f4f4f8" stroke="#3b1fd1" stroke-width="4"/>
+  <path d="M136 80l30-28c6-5 13-8 22-8h40v36z" fill="#9fb6ff"/><path d="M240 44h38c10 0 17 3 24 10l26 26h-88z" fill="#9fb6ff"/>
+  <rect x="50" y="104" width="22" height="10" rx="4" fill="#ffb703"/><rect x="336" y="106" width="20" height="9" rx="4" fill="#c0392b"/>
+  <circle cx="110" cy="140" r="24" fill="#1b1b2f"/><circle cx="110" cy="140" r="10" fill="#ccc"/>
+  <circle cx="300" cy="140" r="24" fill="#1b1b2f"/><circle cx="300" cy="140" r="10" fill="#ccc"/>
+  <text x="200" y="124" text-anchor="middle" font-family="Arial" font-weight="700" font-size="14" fill="#3b1fd1">DZIRE · GPS</text></svg>`;
+
+// ---------- Home ----------
+export function renderHome(main) {
+  const c = state.config;
+  main.innerHTML = `<section class="hero"><div class="hero-in">
+    <div>
+      <span class="pill">🚖 Now serving ${esc(c.business.serviceArea)}</span>
+      <h1 class="mt">Book a GPS-tracked Dzire in Delhi NCR</h1>
+      <p class="lead">Instant fare from your pickup & drop, OTP-verified booking, UPI payment, live route tracking and a GST invoice for every trip.</p>
+      <div class="pills"><span class="pill">✓ Transparent fares</span><span class="pill">✓ Verified ID</span><span class="pill">✓ Live GPS</span><span class="pill">✓ 24×7 support</span></div>
+    </div>
+    <form class="card" id="quick">
+      <h3 class="mb">Get your fare</h3>
+      <div class="grid">
+        <label class="f">Pickup<div class="ac"><input id="qf" autocomplete="off" placeholder="Airport, station, area…" required></div></label>
+        <label class="f">Drop<div class="ac"><input id="qt" autocomplete="off" placeholder="Where to?" required></div></label>
+        <label class="f">Pickup date & time<input type="datetime-local" id="qw" required></label>
+        <button class="btn btn-block" type="submit">See fare & book →</button>
+      </div>
+      <p class="small muted mt">or call <a href="tel:${esc(c.business.phone)}">${esc(c.business.phone)}</a> to book by phone</p>
+    </form>
+  </div></section>
+  <section class="wrap">
+    <h2 class="sec-title">Why ride with Shubh Travel</h2><p class="sec-sub">Built for safety and transparency from the first tap to the final invoice.</p>
+    <div class="features">
+      <div class="feature"><div class="ic">🧮</div><h3>Auto fare calculation</h3><p>Real road distance & time between your source and destination, with night, airport and luggage rules shown line by line.</p></div>
+      <div class="feature"><div class="ic">🛰️</div><h3>Live GPS tracking</h3><p>Every Dzire has GPS. Follow your cab on the map, see the planned route and the path driven.</p></div>
+      <div class="feature"><div class="ic">🔐</div><h3>OTP + ID verified</h3><p>Mobile & email verified by OTP; one government ID per booking for passenger safety.</p></div>
+      <div class="feature"><div class="ic">📲</div><h3>UPI payment</h3><p>Scan the QR or open your UPI app. Booking is confirmed once payment is verified.</p></div>
+      <div class="feature"><div class="ic">🧾</div><h3>GST invoice</h3><p>Downloadable tax invoice for every trip – ideal for office reimbursements.</p></div>
+      <div class="feature"><div class="ic">🧳</div><h3>Luggage & passenger record</h3><p>We record who travels and what bags are loaded, so nothing goes missing.</p></div>
+    </div>
+    <h2 class="sec-title mt2">How booking works</h2>
+    <ol class="steps-how mt">
+      <li><b>Enter trip</b><br><span class="small muted">Pickup, drop, time, passengers & luggage</span></li>
+      <li><b>See fare</b><br><span class="small muted">Auto-calculated from route distance</span></li>
+      <li><b>Add details</b><br><span class="small muted">Passengers, mobile, email & ID card</span></li>
+      <li><b>Verify OTP</b><br><span class="small muted">Sent to your mobile & email</span></li>
+      <li><b>Pay by UPI</b><br><span class="small muted">Get confirmation & invoice</span></li>
+      <li><b>Track trip</b><br><span class="small muted">Live map & itinerary</span></li>
+    </ol>
+    <div class="card mt2 car-hero"><div class="car-art">${carSvg}</div>
+      <div><h2>Maruti Suzuki Dzire</h2><p class="muted mt">Comfortable AC sedan for 4 passengers with ${c.car.luggage.large} large + ${c.car.luggage.small} small bags. City fares from ${inr(c.rateCard.minFare)}.</p>
+      <div class="row mt"><a class="btn" href="#/fleet">View car details</a><a class="btn btn-ghost" href="#/fares">Fare chart</a></div></div></div>
+  </section>`;
+  const q = { from: null, to: null };
+  placeInput($('#qf'), (p) => (q.from = p));
+  placeInput($('#qt'), (p) => (q.to = p));
+  const w = $('#qw'); w.value = toLocalInput(new Date(Date.now() + 2 * 3600000)); w.min = toLocalInput(new Date(Date.now() + 30 * 60000));
+  $('#quick').onsubmit = (e) => {
+    e.preventDefault();
+    if (!q.from || !q.to) return toast('Pick both locations from the suggestions', true);
+    prefillTrip({ from: q.from, to: q.to, pickupAt: w.value });
+    location.hash = '#/book';
+  };
+}
+
+// ---------- Fleet ----------
+export function renderFleet(main) {
+  const c = state.config, rc = c.rateCard;
+  main.innerHTML = `<div class="wrap">
+    <h1 class="sec-title">Our car: ${esc(c.car.name)}</h1><p class="sec-sub">Every cab is GPS-equipped, sanitised, and driven by a police-verified driver.</p>
+    <div class="card car-hero"><div class="car-art">${carSvg}</div>
+      <div><div class="spec">
+        <div><b>4 + 1</b><span>Passengers + driver</span></div>
+        <div><b>${rc.luggage.large} L + ${rc.luggage.small} S</b><span>Free luggage (≈378 L boot)</span></div>
+        <div><b>AC</b><span>Climate control</span></div>
+        <div><b>CNG / Petrol</b><span>Fuel</span></div>
+        <div><b>GPS</b><span>Live tracking + route history</span></div>
+        <div><b>${inr(rc.perKm)}/km</b><span>City rate after ${rc.includedKm} km</span></div>
+      </div>
+      <a class="btn mt" href="#/book">Book this car</a></div></div>
+    <div class="grid g2 mt">
+      <div class="card"><h3 class="mb">Features</h3><ul style="padding-left:18px">${c.car.features.map((f) => `<li>${esc(f)}</li>`).join('')}</ul></div>
+      <div class="card"><h3 class="mb">Good to know</h3><ul style="padding-left:18px" class="small">
+        <li>Max ${rc.seats} passengers including children above 2 years.</li>
+        <li>Large bag = check-in suitcase 24" or bigger; medium = cabin trolley; small = backpack/handbag.</li>
+        <li>Up to 2 extra bags carried on a roof carrier at ${inr(rc.extraLuggagePerBag)} per bag.</li>
+        <li>Free waiting ${rc.waitingFreeMin} min; then ${inr(rc.waitingPerMin)}/min.</li>
+        <li>Pets, smoking and alcohol are not allowed in the cab.</li></ul></div>
+    </div></div>`;
+}
+
+// ---------- Fares ----------
+export function renderFares(main) {
+  const rc = state.config.rateCard;
+  main.innerHTML = `<div class="wrap">
+    <h1 class="sec-title">Fare chart & calculator</h1><p class="sec-sub">Fares are calculated automatically from the road distance and drive time between your pickup and drop.</p>
+    <div class="grid g2">
+      <div class="card"><h3 class="mb">City trips (up to ${rc.outstationThresholdKm} km)</h3>
+        <dl class="kv"><dt>Base fare</dt><dd>${inr(rc.baseFare)} (first ${rc.includedKm} km)</dd><dt>Per km</dt><dd>${inr(rc.perKm)}</dd><dt>Ride time</dt><dd>${inr(rc.perMinute)}/min</dd><dt>Minimum fare</dt><dd>${inr(rc.minFare)}</dd>
+        <dt>Night (${rc.nightStartHour}:00–0${rc.nightEndHour}:00)</dt><dd>+${rc.nightSurchargePct}%</dd><dt>Airport</dt><dd>+${inr(rc.airportCharge)} entry/parking</dd></dl></div>
+      <div class="card"><h3 class="mb">Outstation (over ${rc.outstationThresholdKm} km or round trip)</h3>
+        <dl class="kv"><dt>Per km</dt><dd>${inr(rc.outstationPerKm)}</dd><dt>Round trip minimum</dt><dd>${rc.outstationMinKm} km / day</dd><dt>Driver allowance</dt><dd>${inr(rc.driverAllowancePerDay)} / day</dd><dt>Tolls, state tax, parking</dt><dd>At actuals</dd></dl></div>
+    </div>
+    <div class="card mt"><h3 class="mb">Formula</h3>
+      <p class="small"><b>City:</b> max(Base + (km − ${rc.includedKm}) × ${inr(rc.perKm)} + minutes × ${inr(rc.perMinute)}, ${inr(rc.minFare)}) → +night % → +airport → +extra luggage → +${rc.gstPct}% GST</p>
+      <p class="small mt"><b>Outstation:</b> billable km × ${inr(rc.outstationPerKm)} + driver allowance × days → +night % → +airport → +extra luggage → +${rc.gstPct}% GST. Round trip billable km = max(2 × distance, ${rc.outstationMinKm} × days).</p>
+    </div>
+    <div class="card mt"><h3 class="mb">Try the calculator</h3><p class="small muted">Use the booking page – it shows the full breakdown and map before you commit anything.</p><a class="btn mt" href="#/book">Open fare calculator</a></div>
+  </div>`;
+}
+
+// ---------- My bookings ----------
+export function renderMy(main) {
+  const saved = Object.entries(store.get('bookings', {})).sort((a, b) => b[1].savedAt - a[1].savedAt);
+  main.innerHTML = `<div class="wrap"><h1 class="sec-title">My bookings</h1><p class="sec-sub">Track your cab, view itinerary and download invoices.</p>
+    <div class="grid g2">
+      <form class="card" id="lk"><h3 class="mb">Find a booking</h3>
+        <div class="grid"><label class="f">Booking ID<input id="lid" required placeholder="e.g. ST261122A1B2C3" autocapitalize="characters"></label>
+        <label class="f">Mobile number used for booking<input id="lph" type="tel" inputmode="numeric" required></label>
+        <button class="btn">Open booking</button></div><div class="alert err" id="lErr" hidden></div></form>
+      <div class="card"><h3 class="mb">On this device</h3>${saved.length ? `<ul class="itin">${saved.map(([id, v]) => `<li><a href="#/booking/${esc(id)}"><b>${esc(id)}</b></a><span class="km">${fmtD(v.savedAt)}</span></li>`).join('')}</ul>` : '<p class="muted small">Bookings you make on this device will appear here.</p>'}</div>
+    </div></div>`;
+  $('#lk').onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = $('button', e.target); busy(btn, true);
+    try { const r = await api('/api/bookings/lookup', { method: 'POST', body: { id: $('#lid').value, phone: $('#lph').value } }); saveBookingToken(r.id, r.token); location.hash = `#/booking/${r.id}`; }
+    catch (er) { const el = $('#lErr'); el.textContent = er.message; el.hidden = false; busy(btn, false); }
+  };
+}
+
+// ---------- Booking detail / itinerary / live tracking ----------
+let pollTimer = null;
+export function stopPolling() { clearInterval(pollTimer); pollTimer = null; }
+
+export async function renderBooking(main, id) {
+  const token = bookingToken(id);
+  const admin = !!store.get('adminToken');
+  if (!token && !admin) { location.hash = '#/my'; toast('Enter your booking ID and mobile to open it', true); return; }
+  main.innerHTML = '<div class="wrap"><span class="spinner"></span> Loading booking…</div>';
+  let b;
+  try { b = await api(`/api/bookings/${id}`, { token, admin }); }
+  catch (e) { main.innerHTML = `<div class="wrap"><div class="alert err">${esc(e.message)}</div><a href="#/my">Back</a></div>`; return; }
+  const biz = state.config.business;
+  const g = { M: 'Male', F: 'Female', O: 'Other' };
+  const canCancel = !['on_trip', 'completed', 'cancelled'].includes(b.status);
+  main.innerHTML = `<div class="wrap">
+    <div class="row between"><div><h1 class="sec-title">Trip itinerary</h1><p class="muted">Booking <b>${esc(b.id)}</b> · ${statusBadge(b.status, b.statusLabel)}</p></div>
+      <div class="row no-print">${b.invoiceNo ? `<a class="btn btn-acc btn-sm" href="#/invoice/${esc(b.id)}">🧾 Invoice</a>` : ''}<a class="btn btn-ghost btn-sm" href="tel:${esc(biz.phone)}">📞 Call</a>${b.status === 'payment_pending' ? `<button class="btn btn-sm" id="payNow">Pay now</button>` : ''}</div></div>
+    ${b.status === 'payment_review' ? '<div class="alert info">We received your payment reference and are verifying it. You will get confirmation and invoice shortly.</div>' : ''}
+    ${b.status === 'otp_pending' ? '<div class="alert warn">This booking is not verified yet. Please complete OTP verification from the booking page or call us.</div>' : ''}
+    <div class="book-layout mt">
+      <div>
+        <div class="card"><div class="row between mb"><h3>Live tracking</h3><span id="liveTag" class="small muted"></span></div>
+          <div id="tmap" class="map tall"></div><div id="tinfo" class="small mt"></div></div>
+        <div class="card"><h3 class="mb">Route itinerary</h3>
+          <ul class="itin"><li>🟢 <div><b>Pickup</b><br>${esc(b.pickup.name)}<br><span class="small muted">${esc(fmtDT(b.pickupAt))}</span></div></li>
+          ${(b.route?.steps || []).map((s) => `<li>↪ <div>${esc(s.maneuver.replace(/^(\w)/, (m) => m.toUpperCase()))} – ${esc(s.name)}</div><span class="km">${s.km} km</span></li>`).join('')}
+          <li>🔴 <div><b>Drop</b><br>${esc(b.drop.name)}<br><span class="small muted">${b.distanceKm} km · ~${mins(b.durationMin)} drive${b.tripType === 'roundtrip' ? ` · round trip, ${b.days} day(s)` : ''}</span></div></li></ul></div>
+      </div>
+      <aside>
+        <div class="card"><h3 class="mb">Cab & driver</h3>${b.vehicle ? `<dl class="kv"><dt>Car</dt><dd>${esc(b.vehicle.model)} (${esc(b.vehicle.color || '')})</dd><dt>Number</dt><dd>${esc(b.vehicle.number)}</dd><dt>Driver</dt><dd>${esc(b.vehicle.driverName || '-')}</dd>${b.vehicle.driverPhone && b.status !== 'completed' ? `<dt>Driver mobile</dt><dd><a href="tel:+91${esc(b.vehicle.driverPhone)}">${esc(b.vehicle.driverPhone)}</a></dd>` : ''}</dl>` : '<p class="small muted">A Dzire & driver will be assigned after confirmation. You will see live location here.</p>'}</div>
+        <div class="card"><h3 class="mb">Passengers (${b.passengers.length})</h3><ul class="itin">${b.passengers.map((p, i) => `<li>${i + 1}. ${esc(p.name)}<span class="km">${esc(p.age)} yrs${p.gender ? ' · ' + g[p.gender] : ''}</span></li>`).join('')}</ul>
+          <p class="small mt">Booked by <b>${esc(b.customer.name)}</b> · ${esc(b.customer.phone)} · ${esc(b.customer.email)}<br>ID: ${esc(b.customer.idLabel)} ${esc(b.customer.idMasked)} ${b.customer.idVerified ? '<span class="badge ok">Verified</span>' : b.customer.idFormatValid ? '<span class="badge">Format OK</span>' : '<span class="badge warn">To be checked</span>'}</p></div>
+        <div class="card"><h3 class="mb">Luggage</h3><p class="small">${b.luggage.large} large · ${b.luggage.medium} medium · ${b.luggage.small} small${b.luggage.weightKg ? ` · ~${b.luggage.weightKg} kg` : ''}</p>${b.luggage.description ? `<p class="small muted">${esc(b.luggage.description)}</p>` : ''}</div>
+        <div class="card"><h3 class="mb">Fare & payment</h3>${fareTable(b.fare)}<p class="small mt">Payment: <b>${esc(b.payment.status)}</b>${b.payment.ref ? ` · Ref ${esc(b.payment.ref)}` : ''}${b.invoiceNo ? ` · Invoice ${esc(b.invoiceNo)}` : ''}</p></div>
+        <div class="card"><h3 class="mb">Booking timeline</h3><ul class="timeline">${b.events.map((e) => `<li>${esc(e.message || e.type)}<time>${esc(fmtDT(e.at.replace(' ', 'T') + (e.at.includes('Z') ? '' : 'Z')))}</time></li>`).join('')}</ul></div>
+        ${canCancel ? '<button class="btn btn-ghost btn-block no-print" id="cancel">Cancel booking</button>' : ''}
+      </aside>
+    </div></div>`;
+  $('#payNow')?.addEventListener('click', () => payDialog(b, token));
+  $('#cancel')?.addEventListener('click', async () => {
+    if (!confirm('Cancel this booking?' + (b.payment.status === 'paid' ? ' Refund will be processed as per policy.' : ''))) return;
+    try { await api(`/api/bookings/${b.id}/cancel`, { method: 'POST', token, admin, body: {} }); toast('Booking cancelled'); renderBooking(main, id); }
+    catch (e) { toast(e.message, true); }
+  });
+
+  const map = makeMap($('#tmap'), { scroll: true });
+  if (!map) return;
+  const L1 = {};
+  L1.a = L.marker([b.pickup.lat, b.pickup.lng], { icon: icons.pickup() }).addTo(map).bindTooltip('Pickup');
+  L1.b = L.marker([b.drop.lat, b.drop.lng], { icon: icons.drop() }).addTo(map).bindTooltip('Drop');
+  if (b.route?.geometry?.length) L1.r = L.polyline(b.route.geometry, { color: '#3b1fd1', weight: 5, opacity: 0.45, dashArray: '8 8' }).addTo(map);
+  fitAll(map, [L1.a, L1.b, L1.r]);
+  let car = null, trail = null, first = true;
+  const poll = async () => {
+    if (!document.body.contains($('#tmap'))) return stopPolling();
+    try {
+      const t = await api(`/api/bookings/${b.id}/track`, { token, admin });
+      const info = $('#tinfo'), tag = $('#liveTag');
+      if (!t.vehicle) { info.innerHTML = `<span class="muted">${esc(t.message)}</span>`; tag.textContent = ''; return; }
+      if (t.trail?.length) {
+        const ll = t.trail.map((p) => [p[0], p[1]]);
+        if (trail) trail.setLatLngs(ll); else trail = L.polyline(ll, { color: '#0f9d58', weight: 5 }).addTo(map);
+      }
+      if (t.last) {
+        if (car) { car.setLatLng([t.last.lat, t.last.lng]); car.setIcon(icons.car(t.last.heading)); }
+        else car = L.marker([t.last.lat, t.last.lng], { icon: icons.car(t.last.heading), zIndexOffset: 1000 }).addTo(map).bindTooltip(t.vehicle.number);
+        if (first) { fitAll(map, [L1.a, L1.b, car, trail]); first = false; }
+      }
+      tag.innerHTML = t.live ? '<span class="live-dot"></span>Live' : t.last ? `Last seen ${fmtT(t.last.ts)}` : '';
+      info.innerHTML = `🚖 <b>${esc(t.vehicle.number)}</b>${t.last?.speed != null ? ` · ${Math.round(t.last.speed)} km/h` : ''}${t.eta ? ` · ETA to ${t.eta.to}: <b>~${mins(t.eta.min)}</b>` : ''} · driven ${t.trailKm} km
+        <span class="muted"> · <span style="color:#3b1fd1">- - planned route</span> · <span style="color:#0f9d58">— actual path</span></span>`;
+      if (t.status !== b.status) renderBooking(main, id);
+    } catch { /* transient */ }
+  };
+  stopPolling(); poll();
+  if (['assigned', 'on_trip', 'confirmed', 'payment_review'].includes(b.status)) pollTimer = setInterval(poll, 5000);
+}
+
+async function payDialog(b, token) {
+  const d = document.createElement('dialog');
+  d.innerHTML = `<div class="dlg-h"><b>Pay ${inr(b.total)}</b><button class="linkbtn" value="x">✕</button></div><div class="dlg-b center"><span class="spinner"></span></div>`;
+  document.body.appendChild(d); d.showModal();
+  d.querySelector('[value=x]').onclick = () => d.close();
+  d.addEventListener('close', () => d.remove());
+  try {
+    const p = await api(`/api/bookings/${b.id}/payment`, { token, admin: !token });
+    d.querySelector('.dlg-b').innerHTML = `<img class="qr" src="${p.qr}" alt="UPI QR"><a class="btn btn-acc" href="${esc(p.upiLink)}">Open UPI app</a><p class="small muted mt">UPI ID ${esc(p.upiId)}</p>
+      <label class="f mt" style="text-align:left">UPI transaction ID / UTR<input id="dutr" maxlength="22"></label><div class="alert err" id="dErr" hidden></div><button class="btn btn-block mt" id="dok">Submit payment reference</button>`;
+    d.querySelector('#dok').onclick = async () => {
+      try { await api(`/api/bookings/${b.id}/payment`, { method: 'POST', token, admin: !token, body: { ref: d.querySelector('#dutr').value } }); d.close(); toast('Submitted'); window.dispatchEvent(new HashChangeEvent('hashchange')); }
+      catch (e) { const x = d.querySelector('#dErr'); x.textContent = e.message; x.hidden = false; }
+    };
+  } catch (e) { d.querySelector('.dlg-b').innerHTML = `<div class="alert err">${esc(e.message)}</div>`; }
+}
+
+// ---------- Invoice ----------
+export async function renderInvoice(main, id) {
+  const token = bookingToken(id);
+  main.innerHTML = '<div class="wrap"><span class="spinner"></span></div>';
+  let v;
+  try { v = await api(`/api/bookings/${id}/invoice`, { token, admin: true }); }
+  catch (e) { main.innerHTML = `<div class="wrap"><div class="alert err">${esc(e.message)}</div><a href="#/booking/${esc(id)}">Back to booking</a></div>`; return; }
+  const b = v.booking, f = b.fare, biz = v.business;
+  main.innerHTML = `<div class="wrap">
+    <div class="row between no-print mb"><a href="#/booking/${esc(id)}">← Back to booking</a><button class="btn btn-sm" onclick="window.print()">🖨️ Print / Save as PDF</button></div>
+    <div class="invoice">
+      <div class="inv-head"><div><h1>${esc(biz.name)}</h1><p class="small">${esc(biz.address)}<br>GSTIN: ${esc(biz.gstin)}<br>${esc(biz.phone)} · ${esc(biz.email)}</p></div>
+        <div style="text-align:right"><h2 style="color:var(--p)">TAX INVOICE</h2><p class="small">Invoice No: <b>${esc(v.invoiceNo)}</b><br>Date: ${esc(fmtD(v.invoiceAt))}<br>Booking: ${esc(b.id)}<br>SAC: ${esc(v.sac)}</p></div></div>
+      <div class="grid g2 mt"><div><b>Billed to</b><p class="small">${esc(b.customer.name)}<br>${esc(b.customer.phone)}<br>${esc(b.customer.email)}<br>${esc(b.customer.idLabel)}: ${esc(b.customer.idMasked)}</p></div>
+        <div><b>Trip</b><p class="small">${esc(b.fare.carName)}${b.vehicle ? ' · ' + esc(b.vehicle.number) : ''}<br>From: ${esc(b.pickup.name)}<br>To: ${esc(b.drop.name)}<br>Pickup: ${esc(fmtDT(b.pickupAt))}<br>${f.totalKm} km · ${b.tripType === 'roundtrip' ? `Round trip (${b.days} day)` : 'One way'} · ${b.passengers.length} passenger(s)</p></div></div>
+      <table><thead><tr><th>#</th><th>Description</th><th class="r">Amount</th></tr></thead><tbody>
+        ${f.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.label)}${l.note ? `<br><span class="small muted">${esc(l.note)}</span>` : ''}</td><td class="r">${inr(l.amount)}</td></tr>`).join('')}
+        <tr><td></td><th>Taxable value</th><th class="r">${inr(f.subtotal)}</th></tr>
+        ${v.tax.map((t) => `<tr><td></td><td>${esc(t.label)}</td><td class="r">${inr(t.amount)}</td></tr>`).join('')}
+        ${f.roundOff ? `<tr><td></td><td>Round off</td><td class="r">${inr(f.roundOff)}</td></tr>` : ''}
+        <tr><td></td><th>Total</th><th class="r">${inr(f.total)}</th></tr></tbody></table>
+      <p class="small mt">Paid via ${esc(b.payment.method || 'UPI')}${b.payment.ref ? ` (Ref: ${esc(b.payment.ref)})` : ''} on ${b.payment.paidAt ? esc(fmtD(b.payment.paidAt)) : '-'}. Tolls, parking and state taxes, if any, are extra at actuals.</p>
+      <p class="small muted mt">GST on passenger transport by motor cab charged @ ${f.gstPct}% (input tax credit not availed). This is a computer-generated invoice and does not require a signature.</p>
+    </div></div>`;
+}

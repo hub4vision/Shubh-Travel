@@ -1,0 +1,543 @@
+process.env.TZ = process.env.TZ || 'Asia/Kolkata'; // all fare/time rules are IST
+const path = require('path');
+const fs = require('fs');
+const express = require('express');
+const QRCode = require('qrcode');
+const cfg = require('./config');
+const { db, dataDir, nextCounter, tx } = require('./db');
+const { calculateFare } = require('./fare');
+const geo = require('./geo');
+const V = require('./validate');
+const sec = require('./security');
+const { sendOtp } = require('./notify');
+
+const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+app.use(express.json({ limit: '4mb' }));
+app.use((req, res, next) => {
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'SAMEORIGIN' });
+  next();
+});
+
+// ---------- helpers ----------
+class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const bad = (msg) => new HttpError(400, msg);
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const J = (s, d) => { try { return JSON.parse(s); } catch { return d; } };
+const nowIso = () => new Date().toISOString();
+
+const hits = new Map();
+function rateLimit(key, max, windowMs) {
+  const now = Date.now();
+  const arr = (hits.get(key) || []).filter((t) => now - t < windowMs);
+  if (arr.length >= max) throw new HttpError(429, 'Too many requests. Please wait a few minutes and try again.');
+  arr.push(now); hits.set(key, arr);
+  if (hits.size > 5000) hits.clear();
+}
+
+function logEvent(id, type, message) {
+  db.prepare('INSERT INTO booking_events(booking_id, type, message) VALUES (?,?,?)').run(id, type, message || null);
+}
+
+const STATUS_LABELS = {
+  otp_pending: 'Awaiting OTP verification', payment_pending: 'Awaiting payment', payment_review: 'Payment under verification',
+  confirmed: 'Confirmed', assigned: 'Cab & driver assigned', on_trip: 'Trip in progress', completed: 'Trip completed', cancelled: 'Cancelled',
+};
+
+function placeOfSupply(b) {
+  const outsideDelhi = /noida|ghaziabad|gurugram|gurgaon|faridabad|manesar|sonipat|meerut|indirapuram|ballabgarh|jewar|agra|jaipur|haridwar|rishikesh|mathura|chandigarh/i;
+  return outsideDelhi.test(b.pickup_name) ? 'inter' : 'intra';
+}
+
+function serialize(b, { admin = false } = {}) {
+  const v = b.vehicle_id ? db.prepare('SELECT * FROM vehicles WHERE id = ?').get(b.vehicle_id) : null;
+  const out = {
+    id: b.id, status: b.status, statusLabel: STATUS_LABELS[b.status] || b.status, source: b.source, createdAt: b.created_at,
+    pickup: { name: b.pickup_name, lat: b.pickup_lat, lng: b.pickup_lng },
+    drop: { name: b.drop_name, lat: b.drop_lat, lng: b.drop_lng },
+    airport: !!b.airport, pickupAt: b.pickup_at, tripType: b.trip_type, days: b.days, carType: b.car_type,
+    distanceKm: b.distance_km, durationMin: b.duration_min, routeSource: b.route_source,
+    route: J(b.route_json, null), fare: J(b.fare_json, {}), total: b.total,
+    customer: {
+      name: b.customer_name,
+      phone: admin ? b.phone : b.phone.replace(/^(\d{2})\d{4}/, '$1XXXX'),
+      email: admin ? b.email : b.email.replace(/^(.{2}).*(@.*)$/, '$1***$2'),
+      idType: b.id_type, idLabel: V.ID_TYPES[b.id_type]?.label, idMasked: b.id_masked,
+      idFormatValid: !!b.id_format_valid, idVerified: !!b.id_verified, hasIdDoc: !!b.id_doc,
+    },
+    passengers: J(b.passengers_json, []), luggage: J(b.luggage_json, {}), notes: b.notes,
+    otpVerifiedAt: b.otp_verified_at,
+    payment: { status: b.payment_status, method: b.payment_method, ref: b.payment_ref, paidAt: b.paid_at },
+    vehicle: v ? { number: v.number, model: v.model, color: v.color, driverName: v.driver_name, driverPhone: v.driver_phone } : null,
+    tripStartedAt: b.trip_started_at, tripEndedAt: b.trip_ended_at,
+    invoiceNo: b.invoice_no, invoiceAt: b.invoice_at,
+    events: db.prepare('SELECT at, type, message FROM booking_events WHERE booking_id = ? ORDER BY id').all(b.id),
+  };
+  if (admin) out.idNumber = (() => { try { return sec.decrypt(b.id_number_enc); } catch { return null; } })();
+  return out;
+}
+
+function getBooking(id) {
+  const b = db.prepare('SELECT * FROM bookings WHERE id = ?').get(String(id || '').toUpperCase());
+  if (!b) throw new HttpError(404, 'Booking not found');
+  return b;
+}
+function authBooking(req) {
+  const b = getBooking(req.params.id);
+  const t = req.get('x-booking-token') || req.query.token || '';
+  if (!sec.safeEqual(t, b.access_token) && !isAdmin(req)) throw new HttpError(403, 'Not allowed');
+  return b;
+}
+
+// Admin sessions (in memory; restart = re-login)
+const sessions = new Map();
+function isAdmin(req) {
+  const t = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  const s = t && sessions.get(t);
+  return !!(s && s > Date.now());
+}
+const requireAdmin = (req, res, next) => (isAdmin(req) ? next() : next(new HttpError(401, 'Admin login required')));
+
+function parsePlace(p, label) {
+  if (!p || !String(p.name || '').trim()) throw bad(`${label} location is required`);
+  const lat = Number(p.lat), lng = Number(p.lng);
+  if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw bad(`${label} location has invalid coordinates – pick it from the suggestions or map`);
+  return { name: String(p.name).trim().slice(0, 200), lat, lng, airport: !!p.airport || /airport|terminal/i.test(p.name) };
+}
+
+function parseTrip(body) {
+  const from = parsePlace(body.from, 'Pickup');
+  const to = parsePlace(body.to, 'Drop');
+  if (geo.haversineKm(from, to) < 0.3) throw bad('Pickup and drop are the same place');
+  if (!geo.inNcr(from)) throw bad(`Pickup must be within ${cfg.business.serviceArea} – we currently serve Delhi NCR only`);
+  const pickupAt = new Date(body.pickupAt);
+  if (isNaN(pickupAt)) throw bad('Pickup date & time is required');
+  if (pickupAt.getTime() < Date.now() + 30 * 60000) throw bad('Pickup time must be at least 30 minutes from now');
+  if (pickupAt.getTime() > Date.now() + 90 * 864e5) throw bad('Bookings can be made up to 90 days in advance');
+  const tripType = body.tripType === 'roundtrip' ? 'roundtrip' : 'oneway';
+  const days = Math.min(15, Math.max(1, parseInt(body.days, 10) || 1));
+  const lug = body.luggage || {};
+  const n = (x) => Math.min(10, Math.max(0, parseInt(x, 10) || 0));
+  const luggage = { large: n(lug.large), medium: n(lug.medium), small: n(lug.small), weightKg: Math.min(200, Math.max(0, Number(lug.weightKg) || 0)), description: String(lug.description || '').slice(0, 300) };
+  return { from, to, pickupAt, tripType, days, luggage, car: 'dzire' };
+}
+
+async function quote(trip, passengers) {
+  const route = await geo.getRoute(trip.from, trip.to);
+  const fare = calculateFare({
+    distanceKm: route.distanceKm, durationMin: route.durationMin, pickupAt: trip.pickupAt.toISOString(),
+    tripType: trip.tripType, days: trip.days, airport: trip.from.airport || trip.to.airport,
+    luggage: trip.luggage, passengers, car: trip.car,
+  });
+  return { route, fare };
+}
+
+async function issueOtp(b) {
+  const last = db.prepare('SELECT created_at FROM otps WHERE booking_id = ? ORDER BY id DESC LIMIT 1').get(b.id);
+  if (last && Date.now() - last.created_at < 30000) throw new HttpError(429, 'Please wait 30 seconds before requesting a new OTP');
+  const count = db.prepare('SELECT COUNT(*) c FROM otps WHERE booking_id = ?').get(b.id).c;
+  if (count >= 6) throw new HttpError(429, 'OTP limit reached for this booking. Please call us to complete the booking.');
+  const code = sec.otpCode();
+  db.prepare('UPDATE otps SET used = 1 WHERE booking_id = ?').run(b.id);
+  db.prepare('INSERT INTO otps(booking_id, code_hash, expires_at, created_at) VALUES (?,?,?,?)').run(b.id, sec.hmac(b.id + code), Date.now() + 5 * 60000, Date.now());
+  const delivery = await sendOtp(b.phone, b.email, code, b.id);
+  if (cfg.showOtp) console.log(`[OTP] ${b.id}: ${code}`);
+  return { delivery, devOtp: cfg.showOtp ? code : undefined };
+}
+
+function financialYear(d = new Date()) {
+  const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+  return `${y}-${String((y + 1) % 100).padStart(2, '0')}`;
+}
+
+function confirmPayment(b, method, ref, by) {
+  return tx(() => {
+    const fy = financialYear();
+    const inv = b.invoice_no || `SHT/${fy}/${String(nextCounter('invoice-' + fy)).padStart(5, '0')}`;
+    db.prepare(`UPDATE bookings SET payment_status='paid', payment_method=COALESCE(?, payment_method), payment_ref=COALESCE(?, payment_ref),
+      paid_at=COALESCE(paid_at, ?), status=CASE WHEN status IN ('payment_pending','payment_review') THEN 'confirmed' ELSE status END,
+      invoice_no=?, invoice_at=COALESCE(invoice_at, ?) WHERE id=?`).run(method || null, ref || null, nowIso(), inv, nowIso(), b.id);
+    logEvent(b.id, 'payment', `Payment received (${method || b.payment_method || 'UPI'}${ref ? ', ref ' + ref : ''}) – verified by ${by}`);
+    logEvent(b.id, 'invoice', `Invoice ${inv} issued`);
+    return inv;
+  });
+}
+
+// ---------- public API ----------
+app.get('/api/config', (req, res) => {
+  const rc = cfg.rateCard.dzire;
+  res.json({
+    business: cfg.business, idTypes: V.ID_TYPES, statusLabels: STATUS_LABELS, ncr: geo.NCR,
+    car: {
+      key: 'dzire', name: rc.name, seats: rc.seats, luggage: rc.luggage,
+      features: ['AC', 'GPS tracked', 'CNG + Petrol', '4 seats + driver', 'Boot ~378 L', 'Mobile charger', 'First-aid kit', 'Verified driver'],
+    },
+    rateCard: rc,
+    otpDevMode: cfg.showOtp,
+  });
+});
+
+app.get('/api/places', wrap(async (req, res) => res.json(await geo.searchPlaces(req.query.q))));
+
+app.get('/api/reverse', wrap(async (req, res) => {
+  const lat = +req.query.lat, lng = +req.query.lng;
+  if (!isFinite(lat) || !isFinite(lng)) throw bad('Invalid coordinates');
+  const near = geo.PLACES.map((p) => ({ p, d: geo.haversineKm(p, { lat, lng }) })).sort((a, b) => a.d - b.d)[0];
+  let name = near && near.d < 0.4 ? near.p.name : `Pinned location (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
+  try {
+    const r = await fetch(`${cfg.nominatimUrl}/reverse?format=json&zoom=17&lat=${lat}&lon=${lng}`, { headers: { 'User-Agent': 'ShubhTravel/1.0 (cab booking app)' }, signal: AbortSignal.timeout(5000) });
+    if (r.ok) { const j = await r.json(); if (j.display_name) name = j.display_name.split(',').slice(0, 4).join(','); }
+  } catch { /* keep fallback */ }
+  res.json({ name, lat, lng, airport: /airport|terminal/i.test(name) });
+}));
+
+app.post('/api/quote', wrap(async (req, res) => {
+  rateLimit('quote:' + req.ip, 60, 60000);
+  const trip = parseTrip(req.body);
+  const { route, fare } = await quote(trip, Number(req.body.passengers) || 1);
+  res.json({ from: trip.from, to: trip.to, pickupAt: trip.pickupAt, route, fare });
+}));
+
+app.post('/api/validate-id', (req, res) => {
+  const r = V.validateId(req.body.type, req.body.number);
+  res.json({ ok: r.ok, error: r.error, masked: r.ok ? V.maskId(req.body.type, r.normalized) : undefined });
+});
+
+app.post('/api/bookings', wrap(async (req, res) => {
+  const admin = isAdmin(req);
+  if (!admin) rateLimit('book:' + req.ip, 10, 3600000);
+  const body = req.body || {};
+  const trip = parseTrip(body);
+  const c = body.customer || {};
+  const name = String(c.name || '').trim();
+  if (name.length < 2 || name.length > 80) throw bad('Enter the full name of the person booking');
+  if (!V.validPhone(c.phone)) throw bad('Enter a valid 10-digit Indian mobile number');
+  if (!V.validEmail(c.email)) throw bad('Enter a valid email address');
+  const idType = String(c.idType || '');
+  if (!V.ID_TYPES[idType]) throw bad('Select an ID card type (Aadhaar, PAN, Driving Licence, Voter ID or Passport)');
+  const idNorm = V.normalizeId(idType, c.idNumber);
+  if (!idNorm || idNorm.length < 6 || idNorm.length > 20) throw bad('ID card number is required');
+  const idCheck = V.validateId(idType, idNorm);
+  // Format validation is optional per business rule: invalid format is recorded, blocked only if strictId=true
+  if (body.strictId && !idCheck.ok) throw bad(idCheck.error);
+
+  const pax = Array.isArray(body.passengers) ? body.passengers : [];
+  const passengers = pax.slice(0, 10).map((p) => ({
+    name: String(p.name || '').trim().slice(0, 80), age: Math.min(120, Math.max(0, parseInt(p.age, 10) || 0)),
+    gender: ['M', 'F', 'O'].includes(p.gender) ? p.gender : '', phone: V.normPhone(p.phone || '').slice(0, 10),
+  })).filter((p) => p.name);
+  if (!passengers.length) throw bad('Add at least one passenger');
+  if (passengers.length > cfg.rateCard.dzire.seats) throw bad(`A Dzire seats at most ${cfg.rateCard.dzire.seats} passengers`);
+  if (passengers.some((p) => !p.age)) throw bad('Enter age for every passenger');
+
+  let idDoc = null;
+  if (body.idDoc) {
+    const m = String(body.idDoc).match(/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/);
+    if (!m) throw bad('ID document must be a PNG, JPG, WEBP or PDF');
+    const buf = Buffer.from(m[3], 'base64');
+    if (buf.length > 2.5 * 1024 * 1024) throw bad('ID document must be under 2.5 MB');
+    idDoc = { ext: m[2] || 'pdf', buf };
+  }
+
+  const { route, fare } = await quote(trip, passengers.length);
+  const date = new Date();
+  const id = `ST${String(date.getFullYear()).slice(2)}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}${sec.token(3).toUpperCase()}`;
+  const accessToken = sec.token();
+  let docFile = null;
+  if (idDoc) { docFile = `${id}.${idDoc.ext}`; fs.writeFileSync(path.join(dataDir, 'uploads', docFile), idDoc.buf); }
+
+  db.prepare(`INSERT INTO bookings (id, access_token, status, source, pickup_name, pickup_lat, pickup_lng, drop_name, drop_lat, drop_lng, airport,
+    pickup_at, trip_type, days, car_type, distance_km, duration_min, route_source, route_json, fare_json, total,
+    customer_name, phone, email, id_type, id_number_enc, id_masked, id_format_valid, id_doc, passengers_json, luggage_json, notes)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+    id, accessToken, 'otp_pending', admin && body.source === 'phone' ? 'phone' : 'web',
+    trip.from.name, trip.from.lat, trip.from.lng, trip.to.name, trip.to.lat, trip.to.lng, trip.from.airport || trip.to.airport ? 1 : 0,
+    trip.pickupAt.toISOString(), trip.tripType, trip.days, trip.car, fare.distanceKm, fare.durationMin, route.source,
+    JSON.stringify({ geometry: route.geometry, steps: route.steps }), JSON.stringify(fare), fare.total,
+    name, V.normPhone(c.phone), String(c.email).trim().toLowerCase(), idType, sec.encrypt(idNorm), V.maskId(idType, idNorm),
+    idCheck.ok ? 1 : 0, docFile, JSON.stringify(passengers), JSON.stringify(trip.luggage), String(body.notes || '').slice(0, 500));
+  logEvent(id, 'created', `Booking created (${admin && body.source === 'phone' ? 'phone booking by admin' : 'website'})`);
+  if (!idCheck.ok) logEvent(id, 'id_warning', `ID format check: ${idCheck.error}`);
+  const b = getBooking(id);
+  const otp = await issueOtp(b);
+  res.status(201).json({ id, token: accessToken, total: fare.total, idCheck: { ok: idCheck.ok, error: idCheck.error }, otp });
+}));
+
+app.post('/api/bookings/lookup', (req, res) => {
+  rateLimit('lookup:' + req.ip, 20, 600000);
+  const b = db.prepare('SELECT id, access_token, phone FROM bookings WHERE id = ?').get(String(req.body.id || '').trim().toUpperCase());
+  if (!b || b.phone !== V.normPhone(req.body.phone)) throw new HttpError(404, 'No booking found for this Booking ID and mobile number');
+  res.json({ id: b.id, token: b.access_token });
+});
+
+app.get('/api/bookings/:id', (req, res) => res.json(serialize(authBooking(req), { admin: isAdmin(req) })));
+
+app.post('/api/bookings/:id/otp/resend', wrap(async (req, res) => {
+  const b = authBooking(req);
+  if (b.status !== 'otp_pending') throw bad('Booking is already verified');
+  res.json(await issueOtp(b));
+}));
+
+app.post('/api/bookings/:id/otp/verify', (req, res) => {
+  const b = authBooking(req);
+  if (b.status !== 'otp_pending') return res.json({ ok: true, status: b.status });
+  const o = db.prepare('SELECT * FROM otps WHERE booking_id = ? AND used = 0 ORDER BY id DESC LIMIT 1').get(b.id);
+  if (!o) throw bad('No active OTP. Please request a new one.');
+  if (Date.now() > o.expires_at) throw bad('OTP expired. Please request a new one.');
+  if (o.attempts >= 5) throw bad('Too many wrong attempts. Please request a new OTP.');
+  const code = String(req.body.code || '').replace(/\D/g, '');
+  if (!sec.safeEqual(sec.hmac(b.id + code), o.code_hash)) {
+    db.prepare('UPDATE otps SET attempts = attempts + 1 WHERE id = ?').run(o.id);
+    throw bad(`Incorrect OTP. ${4 - o.attempts} attempt(s) left.`);
+  }
+  db.prepare('UPDATE otps SET used = 1 WHERE id = ?').run(o.id);
+  db.prepare("UPDATE bookings SET status='payment_pending', otp_verified_at=? WHERE id=?").run(nowIso(), b.id);
+  logEvent(b.id, 'otp', 'Mobile & email verified by OTP');
+  res.json({ ok: true, status: 'payment_pending' });
+});
+
+app.get('/api/bookings/:id/payment', wrap(async (req, res) => {
+  const b = authBooking(req);
+  if (b.status === 'otp_pending') throw bad('Verify OTP first');
+  const u = new URLSearchParams({ pa: cfg.business.upiId, pn: cfg.business.upiName, am: b.total.toFixed(2), cu: 'INR', tn: `Shubh Travel booking ${b.id}`, tr: b.id });
+  const upiLink = 'upi://pay?' + u.toString().replace(/\+/g, '%20').replace(/%40/g, '@');
+  res.json({ amount: b.total, upiId: cfg.business.upiId, payee: cfg.business.upiName, upiLink, qr: await QRCode.toDataURL(upiLink, { margin: 1, width: 280 }), status: b.payment_status });
+}));
+
+app.post('/api/bookings/:id/payment', (req, res) => {
+  const b = authBooking(req);
+  if (!['payment_pending', 'payment_review'].includes(b.status)) throw bad('Payment is not pending for this booking');
+  const ref = String(req.body.ref || '').trim().toUpperCase();
+  if (!/^[A-Z0-9]{10,22}$/.test(ref)) throw bad('Enter the 12-digit UPI transaction ID / UTR shown in your UPI app');
+  const dup = db.prepare('SELECT id FROM bookings WHERE payment_ref = ? AND id <> ?').get(ref, b.id);
+  if (dup) throw bad('This transaction ID is already used for another booking');
+  db.prepare("UPDATE bookings SET status='payment_review', payment_status='submitted', payment_method=?, payment_ref=? WHERE id=?")
+    .run(String(req.body.method || 'UPI').slice(0, 20), ref, b.id);
+  logEvent(b.id, 'payment_submitted', `Customer submitted UPI reference ${ref}`);
+  res.json({ ok: true, status: 'payment_review' });
+});
+
+app.post('/api/bookings/:id/cancel', (req, res) => {
+  const b = authBooking(req);
+  if (['on_trip', 'completed', 'cancelled'].includes(b.status)) throw bad('This booking can no longer be cancelled');
+  db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);
+  logEvent(b.id, 'cancelled', `Cancelled by ${isAdmin(req) ? 'admin' : 'customer'}${req.body.reason ? ': ' + String(req.body.reason).slice(0, 200) : ''}${b.payment_status === 'paid' ? ' – refund to be processed' : ''}`);
+  res.json({ ok: true });
+});
+
+app.get('/api/bookings/:id/invoice', (req, res) => {
+  const b = authBooking(req);
+  if (!b.invoice_no) throw bad('Invoice is issued after payment is confirmed');
+  const fare = J(b.fare_json, {});
+  const inter = placeOfSupply(b) === 'inter';
+  res.json({
+    business: cfg.business, invoiceNo: b.invoice_no, invoiceAt: b.invoice_at, booking: serialize(b, { admin: isAdmin(req) }),
+    sac: '996412', // Local passenger transport by motor vehicle on hire / rent-a-cab
+    tax: inter ? [{ label: `IGST @ ${fare.gstPct}%`, amount: fare.gst }]
+      : [{ label: `CGST @ ${fare.gstPct / 2}%`, amount: Math.round(fare.gst * 50) / 100 }, { label: `SGST @ ${fare.gstPct / 2}%`, amount: Math.round(fare.gst * 50) / 100 }],
+  });
+});
+
+function trackData(vehicleId, sinceMs) {
+  const last = db.prepare('SELECT lat, lng, speed, heading, ts FROM gps_pings WHERE vehicle_id = ? ORDER BY ts DESC LIMIT 1').get(vehicleId);
+  const trail = db.prepare('SELECT lat, lng, ts, speed FROM gps_pings WHERE vehicle_id = ? AND ts >= ? ORDER BY ts LIMIT 5000').all(vehicleId, sinceMs);
+  let km = 0;
+  for (let i = 1; i < trail.length; i++) km += geo.haversineKm(trail[i - 1], trail[i]);
+  return { last, live: !!(last && Date.now() - last.ts < 3 * 60000), trail: trail.map((p) => [p.lat, p.lng, p.ts, p.speed]), trailKm: Math.round(km * 10) / 10 };
+}
+const etaMin = (a, b) => Math.round(((geo.haversineKm(a, b) * 1.35) / 25) * 60);
+
+app.get('/api/bookings/:id/track', (req, res) => {
+  const b = authBooking(req);
+  const base = { status: b.status, pickup: { lat: b.pickup_lat, lng: b.pickup_lng, name: b.pickup_name }, drop: { lat: b.drop_lat, lng: b.drop_lng, name: b.drop_name }, route: J(b.route_json, {}).geometry || [] };
+  if (!b.vehicle_id || !['assigned', 'on_trip', 'completed'].includes(b.status)) return res.json({ ...base, vehicle: null, message: 'Live tracking starts once a cab is assigned to your booking.' });
+  const v = db.prepare('SELECT number, model, color, driver_name, driver_phone FROM vehicles WHERE id = ?').get(b.vehicle_id);
+  const since = b.trip_started_at ? Date.parse(b.trip_started_at) - 30 * 60000 : Date.now() - 60 * 60000;
+  const until = b.trip_ended_at ? Date.parse(b.trip_ended_at) : Infinity;
+  const t = trackData(b.vehicle_id, since);
+  if (until !== Infinity) t.trail = t.trail.filter((p) => p[2] <= until);
+  let eta = null;
+  if (t.last && b.status === 'assigned') eta = { to: 'pickup', min: etaMin(t.last, base.pickup) };
+  if (t.last && b.status === 'on_trip') eta = { to: 'drop', min: etaMin(t.last, base.drop) };
+  res.json({ ...base, vehicle: { number: v.number, model: v.model, color: v.color, driverName: v.driver_name, driverPhone: b.status === 'completed' ? null : v.driver_phone }, ...(b.status === 'completed' ? { last: null, live: false, trail: t.trail, trailKm: t.trailKm } : t), eta });
+});
+
+// ---------- GPS ingestion ----------
+function savePing(v, p) {
+  const lat = Number(p.lat), lng = Number(p.lng ?? p.lon);
+  if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) throw bad('Invalid GPS coordinates');
+  let ts = p.ts ?? p.timestamp;
+  ts = ts == null ? Date.now() : /^\d+(\.\d+)?$/.test(String(ts)) ? (Number(ts) < 1e12 ? Number(ts) * 1000 : Number(ts)) : Date.parse(ts);
+  if (!isFinite(ts) || ts > Date.now() + 5 * 60000) ts = Date.now();
+  db.prepare('INSERT INTO gps_pings(vehicle_id, lat, lng, speed, heading, ts) VALUES (?,?,?,?,?,?)')
+    .run(v.id, lat, lng, p.speed == null ? null : Number(p.speed), p.heading == null ? (p.bearing == null ? null : Number(p.bearing)) : Number(p.heading), Math.round(ts));
+}
+
+// JSON API for GPS devices / vendor webhooks: POST /api/gps/ping  (header X-Device-Key)
+app.post('/api/gps/ping', (req, res) => {
+  if (!sec.safeEqual(req.get('x-device-key') || '', cfg.gpsDeviceKey)) throw new HttpError(401, 'Invalid device key');
+  const items = Array.isArray(req.body) ? req.body : [req.body];
+  let saved = 0;
+  for (const p of items.slice(0, 500)) {
+    const v = db.prepare('SELECT id FROM vehicles WHERE (gps_device_id = ? OR number = ?) AND active = 1').get(String(p.deviceId || ''), V.normVehicle(p.vehicleNumber));
+    if (!v) continue;
+    savePing(v, p); saved++;
+  }
+  res.json({ ok: true, saved });
+});
+
+// OsmAnd protocol (Traccar Client app on driver's phone, or Traccar server forwarding): /gps/osmand?id=dzire01&lat=..&lon=..&timestamp=..&speed=..(knots)&bearing=..
+app.all('/gps/osmand', (req, res) => {
+  const p = { ...req.query, ...(typeof req.body === 'object' ? req.body : {}) };
+  const loc = p.location?.coords ? { id: p.device_id, lat: p.location.coords.latitude, lon: p.location.coords.longitude, speed: p.location.coords.speed, bearing: p.location.coords.heading, timestamp: p.location.timestamp, mps: true } : p;
+  const v = db.prepare('SELECT id FROM vehicles WHERE gps_device_id = ? AND active = 1').get(String(loc.id || p.deviceid || ''));
+  if (!v) return res.status(404).send('Unknown device');
+  const speed = loc.speed == null ? null : loc.mps ? Number(loc.speed) * 3.6 : Number(loc.speed) * 1.852;
+  savePing(v, { lat: loc.lat, lng: loc.lon, ts: loc.timestamp, speed, bearing: loc.bearing });
+  res.send('OK');
+});
+
+// ---------- admin ----------
+app.post('/api/admin/login', (req, res) => {
+  rateLimit('admin:' + req.ip, 10, 600000);
+  if (!sec.safeEqual(req.body.password || '', cfg.adminPassword)) throw new HttpError(401, 'Wrong password');
+  const t = sec.token();
+  sessions.set(t, Date.now() + 12 * 3600000);
+  res.json({ token: t });
+});
+
+app.get('/api/admin/stats', requireAdmin, (req, res) => {
+  const by = Object.fromEntries(db.prepare('SELECT status, COUNT(*) c FROM bookings GROUP BY status').all().map((r) => [r.status, r.c]));
+  const revenue = db.prepare("SELECT COALESCE(SUM(total),0) s FROM bookings WHERE payment_status='paid' AND status <> 'cancelled'").get().s;
+  const today = db.prepare("SELECT COUNT(*) c FROM bookings WHERE date(pickup_at, 'localtime') = date('now','localtime') AND status NOT IN ('cancelled','otp_pending')").get().c;
+  res.json({ byStatus: by, revenue, todayTrips: today, vehicles: db.prepare('SELECT COUNT(*) c FROM vehicles WHERE active=1').get().c });
+});
+
+app.get('/api/admin/bookings', requireAdmin, (req, res) => {
+  const q = `%${String(req.query.q || '').trim()}%`;
+  const st = String(req.query.status || '');
+  const rows = db.prepare(`SELECT * FROM bookings WHERE (id LIKE ? OR customer_name LIKE ? OR phone LIKE ?) AND (? = '' OR status = ?) ORDER BY created_at DESC LIMIT 200`).all(q, q, q, st, st);
+  res.json(rows.map((b) => serialize(b, { admin: true })));
+});
+
+app.post('/api/admin/bookings/:id/confirm-payment', requireAdmin, (req, res) => {
+  const b = getBooking(req.params.id);
+  if (b.status === 'otp_pending' && !req.body.force) throw bad('Customer has not verified OTP yet');
+  if (b.status === 'cancelled') throw bad('Booking is cancelled');
+  if (b.status === 'otp_pending') { db.prepare("UPDATE bookings SET status='payment_pending', otp_verified_at=? WHERE id=?").run(nowIso(), b.id); logEvent(b.id, 'otp', 'Verification done by admin on call'); }
+  const inv = confirmPayment(getBooking(b.id), req.body.method || b.payment_method || 'UPI', req.body.ref ? String(req.body.ref).toUpperCase() : null, 'admin');
+  res.json({ ok: true, invoiceNo: inv });
+});
+
+app.post('/api/admin/bookings/:id/reject-payment', requireAdmin, (req, res) => {
+  const b = getBooking(req.params.id);
+  if (b.status !== 'payment_review') throw bad('No payment under review');
+  db.prepare("UPDATE bookings SET status='payment_pending', payment_status='unpaid', payment_ref=NULL WHERE id=?").run(b.id);
+  logEvent(b.id, 'payment_rejected', 'Payment not found – customer asked to pay again' + (req.body.reason ? `: ${String(req.body.reason).slice(0, 200)}` : ''));
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/bookings/:id/status', requireAdmin, (req, res) => {
+  const b = getBooking(req.params.id);
+  const status = String(req.body.status || '');
+  const allowed = { assigned: ['confirmed', 'assigned'], on_trip: ['assigned'], completed: ['on_trip'], cancelled: ['otp_pending', 'payment_pending', 'payment_review', 'confirmed', 'assigned'] };
+  if (!allowed[status]) throw bad('Invalid status');
+  if (!allowed[status].includes(b.status)) throw bad(`Cannot change from "${STATUS_LABELS[b.status]}" to "${STATUS_LABELS[status]}"`);
+  if (status === 'assigned') {
+    const v = db.prepare('SELECT * FROM vehicles WHERE number = ? AND active = 1').get(V.normVehicle(req.body.vehicleNumber));
+    if (!v) throw bad('Select an active vehicle');
+    const busyTrip = db.prepare("SELECT id FROM bookings WHERE vehicle_id = ? AND status = 'on_trip' AND id <> ?").get(v.id, b.id);
+    if (busyTrip && !req.body.force) throw bad(`${v.number} is currently on trip ${busyTrip.id}. Complete that trip first.`);
+    db.prepare("UPDATE bookings SET status='assigned', vehicle_id=? WHERE id=?").run(v.id, b.id);
+    logEvent(b.id, 'assigned', `Cab ${v.number} assigned, driver ${v.driver_name || '-'} (${v.driver_phone || '-'})`);
+  } else if (status === 'on_trip') {
+    db.prepare("UPDATE bookings SET status='on_trip', trip_started_at=? WHERE id=?").run(nowIso(), b.id);
+    logEvent(b.id, 'trip_start', 'Passenger picked up – trip started');
+  } else if (status === 'completed') {
+    db.prepare("UPDATE bookings SET status='completed', trip_ended_at=? WHERE id=?").run(nowIso(), b.id);
+    logEvent(b.id, 'trip_end', 'Trip completed – passenger dropped');
+  } else {
+    db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);
+    logEvent(b.id, 'cancelled', 'Cancelled by admin' + (req.body.reason ? `: ${String(req.body.reason).slice(0, 200)}` : ''));
+  }
+  res.json(serialize(getBooking(b.id), { admin: true }));
+});
+
+app.post('/api/admin/bookings/:id/verify-id', requireAdmin, (req, res) => {
+  const b = getBooking(req.params.id);
+  db.prepare('UPDATE bookings SET id_verified = ? WHERE id = ?').run(req.body.verified ? 1 : 0, b.id);
+  logEvent(b.id, 'id', req.body.verified ? `${V.ID_TYPES[b.id_type].label} verified by admin` : 'ID verification removed');
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/bookings/:id/id-doc', requireAdmin, (req, res) => {
+  const b = getBooking(req.params.id);
+  if (!b.id_doc) throw new HttpError(404, 'No document uploaded');
+  res.set('Cache-Control', 'no-store');
+  res.sendFile(path.join(dataDir, 'uploads', path.basename(b.id_doc)));
+});
+
+app.get('/api/admin/vehicles', requireAdmin, (req, res) => {
+  const rows = db.prepare('SELECT * FROM vehicles ORDER BY active DESC, number').all();
+  res.json(rows.map((v) => {
+    const last = db.prepare('SELECT lat, lng, speed, ts FROM gps_pings WHERE vehicle_id = ? ORDER BY ts DESC LIMIT 1').get(v.id);
+    const cur = db.prepare("SELECT id, status FROM bookings WHERE vehicle_id = ? AND status IN ('assigned','on_trip') ORDER BY pickup_at LIMIT 1").get(v.id);
+    return { ...v, last, live: !!(last && Date.now() - last.ts < 3 * 60000), currentBooking: cur || null };
+  }));
+});
+
+app.post('/api/admin/vehicles', requireAdmin, (req, res) => {
+  const b = req.body || {};
+  const number = V.normVehicle(b.number);
+  if (!/^[A-Z]{2}\d{1,2}[A-Z]{0,3}\d{4}$/.test(number) && !/^\d{2}BH\d{4}[A-Z]{1,2}$/.test(number)) throw bad('Enter a valid vehicle registration number, e.g. DL1CAB1234');
+  if (b.driverPhone && !V.validPhone(b.driverPhone)) throw bad('Invalid driver mobile number');
+  const vals = [b.model || 'Maruti Suzuki Dzire', b.color || null, b.fuel || null, parseInt(b.year, 10) || null, String(b.gpsDeviceId || '').trim() || null, b.driverName || null, b.driverPhone ? V.normPhone(b.driverPhone) : null, b.active === false ? 0 : 1];
+  try {
+    const ex = db.prepare('SELECT id FROM vehicles WHERE number = ?').get(number);
+    if (ex) db.prepare('UPDATE vehicles SET model=?, color=?, fuel=?, year=?, gps_device_id=?, driver_name=?, driver_phone=?, active=? WHERE id=?').run(...vals, ex.id);
+    else db.prepare('INSERT INTO vehicles (model, color, fuel, year, gps_device_id, driver_name, driver_phone, active, number) VALUES (?,?,?,?,?,?,?,?,?)').run(...vals, number);
+  } catch (e) {
+    if (/UNIQUE/.test(e.message)) throw bad('GPS device ID is already linked to another vehicle');
+    throw e;
+  }
+  res.json({ ok: true, number });
+});
+
+// Track any car by registration number (owner/admin only – exposes live location)
+app.get('/api/admin/track/:number', requireAdmin, (req, res) => {
+  const v = db.prepare('SELECT * FROM vehicles WHERE number = ?').get(V.normVehicle(req.params.number));
+  if (!v) throw new HttpError(404, 'No vehicle registered with this number');
+  const hours = Math.min(168, Math.max(1, Number(req.query.hours) || 6));
+  const from = req.query.date ? Date.parse(req.query.date + 'T00:00:00') : Date.now() - hours * 3600000;
+  const to = req.query.date ? from + 864e5 : Infinity;
+  const t = trackData(v.id, from);
+  if (to !== Infinity) t.trail = t.trail.filter((p) => p[2] < to);
+  const cur = db.prepare("SELECT * FROM bookings WHERE vehicle_id = ? AND status IN ('assigned','on_trip') ORDER BY pickup_at LIMIT 1").get(v.id);
+  res.json({ vehicle: { number: v.number, model: v.model, color: v.color, driverName: v.driver_name, driverPhone: v.driver_phone, gpsDeviceId: v.gps_device_id }, ...t,
+    booking: cur ? { id: cur.id, status: cur.status, pickup: { name: cur.pickup_name, lat: cur.pickup_lat, lng: cur.pickup_lng }, drop: { name: cur.drop_name, lat: cur.drop_lat, lng: cur.drop_lng }, route: J(cur.route_json, {}).geometry || [] } : null });
+});
+
+// ---------- static PWA ----------
+app.use(express.static(path.join(__dirname, '..', 'public'), {
+  setHeaders: (res, file) => { if (/sw\.js$|\.webmanifest$|index\.html$/.test(file)) res.set('Cache-Control', 'no-cache'); },
+}));
+
+app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
+  const status = err.status || (err.type === 'entity.too.large' ? 413 : err instanceof SyntaxError ? 400 : 500);
+  if (status === 500) console.error(err);
+  res.status(status).json({ error: status === 500 ? 'Something went wrong. Please try again.' : err.message });
+});
+
+if (require.main === module) {
+  if (!cfg.devMode && (cfg.adminPassword === 'admin123' || cfg.secretKey.startsWith('change-this'))) {
+    console.error('Refusing to start in production with the default ADMIN_PASSWORD or SECRET_KEY.');
+    process.exit(1);
+  }
+  app.listen(cfg.port, () => {
+    console.log(`Shubh Travel running on http://localhost:${cfg.port}`);
+    if (cfg.adminPassword === 'admin123') console.warn('WARNING: default admin password in use – set ADMIN_PASSWORD in .env');
+  });
+}
+module.exports = app;

@@ -1,0 +1,85 @@
+const path = require('path');
+const fs = require('fs');
+const { DatabaseSync } = require('node:sqlite');
+
+const dataDir = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+fs.mkdirSync(path.join(dataDir, 'uploads'), { recursive: true });
+const db = new DatabaseSync(process.env.DB_FILE || path.join(dataDir, 'shubh-travel.db'));
+db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS vehicles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  number TEXT UNIQUE NOT NULL,          -- normalized, e.g. DL1CAB1234
+  model TEXT NOT NULL DEFAULT 'Maruti Suzuki Dzire',
+  car_type TEXT NOT NULL DEFAULT 'dzire',
+  color TEXT, fuel TEXT, year INTEGER, seats INTEGER DEFAULT 4,
+  gps_device_id TEXT UNIQUE,            -- IMEI / Traccar device identifier
+  driver_name TEXT, driver_phone TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS bookings (
+  id TEXT PRIMARY KEY,
+  access_token TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  status TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'web',   -- web | phone
+  pickup_name TEXT NOT NULL, pickup_lat REAL NOT NULL, pickup_lng REAL NOT NULL,
+  drop_name TEXT NOT NULL, drop_lat REAL NOT NULL, drop_lng REAL NOT NULL,
+  airport INTEGER NOT NULL DEFAULT 0,
+  pickup_at TEXT NOT NULL, trip_type TEXT NOT NULL, days INTEGER NOT NULL DEFAULT 1,
+  car_type TEXT NOT NULL DEFAULT 'dzire',
+  distance_km REAL NOT NULL, duration_min REAL NOT NULL, route_source TEXT,
+  route_json TEXT, fare_json TEXT NOT NULL, total INTEGER NOT NULL,
+  customer_name TEXT NOT NULL, phone TEXT NOT NULL, email TEXT NOT NULL,
+  id_type TEXT NOT NULL, id_number_enc TEXT NOT NULL, id_masked TEXT NOT NULL,
+  id_format_valid INTEGER NOT NULL DEFAULT 0, id_verified INTEGER NOT NULL DEFAULT 0, id_doc TEXT,
+  passengers_json TEXT NOT NULL, luggage_json TEXT NOT NULL, notes TEXT,
+  otp_verified_at TEXT,
+  payment_status TEXT NOT NULL DEFAULT 'unpaid', payment_method TEXT, payment_ref TEXT, paid_at TEXT,
+  vehicle_id INTEGER REFERENCES vehicles(id),
+  trip_started_at TEXT, trip_ended_at TEXT,
+  invoice_no TEXT UNIQUE, invoice_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_bookings_phone ON bookings(phone);
+CREATE TABLE IF NOT EXISTS booking_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  booking_id TEXT NOT NULL REFERENCES bookings(id),
+  at TEXT NOT NULL DEFAULT (datetime('now')), type TEXT NOT NULL, message TEXT
+);
+CREATE TABLE IF NOT EXISTS otps (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  booking_id TEXT NOT NULL, code_hash TEXT NOT NULL,
+  expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS gps_pings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  vehicle_id INTEGER NOT NULL REFERENCES vehicles(id),
+  lat REAL NOT NULL, lng REAL NOT NULL, speed REAL, heading REAL,
+  ts INTEGER NOT NULL                   -- epoch ms (device time)
+);
+CREATE INDEX IF NOT EXISTS ix_pings_vehicle_ts ON gps_pings(vehicle_id, ts);
+CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
+`);
+
+// Demo vehicle so tracking works out of the box. Replace with real fleet via Admin → Fleet.
+const count = db.prepare('SELECT COUNT(*) c FROM vehicles').get().c;
+if (!count) {
+  db.prepare(`INSERT INTO vehicles (number, model, color, fuel, year, seats, gps_device_id, driver_name, driver_phone)
+    VALUES (?,?,?,?,?,?,?,?,?)`).run('DL1CAB1234', 'Maruti Suzuki Dzire', 'Pearl White', 'CNG + Petrol', 2025, 4, 'dzire01', 'Demo Driver', '9876543210');
+}
+
+function nextCounter(name) {
+  db.prepare('INSERT INTO counters(name, value) VALUES(?, 0) ON CONFLICT(name) DO NOTHING').run(name);
+  db.prepare('UPDATE counters SET value = value + 1 WHERE name = ?').run(name);
+  return db.prepare('SELECT value FROM counters WHERE name = ?').get(name).value;
+}
+
+function tx(fn) {
+  db.exec('BEGIN');
+  try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+
+module.exports = { db, dataDir, nextCounter, tx };

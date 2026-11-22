@@ -1,0 +1,53 @@
+import { $, $$, api, state, esc } from './core.js';
+import { renderBook } from './booking.js';
+import { renderHome, renderFleet, renderFares, renderMy, renderBooking, renderInvoice, stopPolling } from './pages.js';
+import { renderAdmin, stopAdminTimers } from './admin.js';
+
+const main = $('#main');
+
+async function route() {
+  stopPolling(); stopAdminTimers();
+  const [path, qs] = (location.hash.slice(1) || '/').split('?');
+  const params = new URLSearchParams(qs || '');
+  const seg = path.split('/').filter(Boolean);
+  $$('#nav a').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === '#/' + (seg[0] || '')));
+  $('#nav').classList.remove('open'); $('#burger').setAttribute('aria-expanded', 'false');
+  try {
+    switch (seg[0]) {
+      case undefined: renderHome(main); break;
+      case 'book': renderBook(main, params); break;
+      case 'fleet': renderFleet(main); break;
+      case 'fares': renderFares(main); break;
+      case 'my': renderMy(main); break;
+      case 'booking': await renderBooking(main, seg[1]); break;
+      case 'invoice': await renderInvoice(main, seg[1]); break;
+      case 'admin': renderAdmin(main, params); break;
+      default: main.innerHTML = '<div class="wrap"><h1>Page not found</h1><a href="#/">Go home</a></div>';
+    }
+  } catch (e) {
+    console.error(e);
+    main.innerHTML = `<div class="wrap"><div class="alert err">${esc(e.message)}</div></div>`;
+  }
+  if (!location.hash.includes('booking/') && seg[0] !== 'book') window.scrollTo(0, 0);
+}
+
+async function boot() {
+  try { state.config = await api('/api/config'); }
+  catch (e) { main.innerHTML = `<div class="wrap"><div class="alert err">Could not reach the server. ${esc(e.message)}</div></div>`; return; }
+  const b = state.config.business;
+  const tel = 'tel:' + b.phone.replace(/[^+\d]/g, '');
+  $('#callBtn').href = tel; $('#footPhone').href = tel; $('#footPhone').textContent = b.phone;
+  $('#footMail').href = 'mailto:' + b.email; $('#footMail').textContent = b.email;
+  $('#footWa').href = 'https://wa.me/' + b.whatsapp; $('#footTag').textContent = b.tagline;
+  $('#yr').textContent = new Date().getFullYear();
+  $('#burger').onclick = () => { const o = $('#nav').classList.toggle('open'); $('#burger').setAttribute('aria-expanded', String(o)); };
+  window.addEventListener('hashchange', route);
+  route();
+}
+boot();
+
+// PWA: offline shell + install prompt (Android/desktop). iOS: Share → Add to Home Screen.
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+let deferred;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; $('#installBtn').hidden = false; });
+$('#installBtn').onclick = async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice; deferred = null; $('#installBtn').hidden = true; };

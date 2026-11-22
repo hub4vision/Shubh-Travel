@@ -1,0 +1,23 @@
+{
+  "name": "shubh-travel",
+  "version": "1.0.0",
+  "description": "Shubh Travel - Delhi NCR cab booking with fare engine, OTP, UPI, GPS tracking and invoices",
+  "main": "server/index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "simulate": "node scripts/simulate-gps.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": {
+    "express": "^4.22.3",
+    "nodemailer": "^10.6.1",
+    "qrcode": "^1.5.4"
+  }
+}
