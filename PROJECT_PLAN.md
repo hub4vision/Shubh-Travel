@@ -1,0 +1,66 @@
+# Shubh-Travel – Project Plan
+
+_Last updated: 22 Nov 2026 · keep this file current after every change (see CLAUDE.md)._
+
+**What it is:** Shubh-Travel (brand of **Shubh Collection**, GSTIN 09DHZPS2415A1Z2, Greater Noida West, UP) – online booking for GPS-tracked commercial Maruti Suzuki Dzire cabs in Delhi NCR. Browser site + installable app (PWA).
+**Live:** https://shubh-travel.onrender.com · **Repo:** https://github.com/hub4vision/Shubh-Travel (public) · **Owner phone:** +91-9599054417
+**Private logins/URLs:** `docs/ACCESS.md` (git-ignored, never commit).
+
+## 1. Status – what is live
+
+| Area | Feature | Status |
+|---|---|---|
+| Booking | One way / round trip / hourly rental; route map; fare breakdown; passengers & luggage; mobile, email, ID mandatory; OTP; UPI payment (shubhcollection@axi + Paytm merchant QR); GST invoice | ✅ Live |
+| Fares | All prices **include 5% GST**; city ₹100 (2 km) + ₹13/km + ₹1.5/min, min ₹350; outstation ₹11/km + ₹300 driver allowance (one way: per 12 h of driving); round trip min 250 km/day; flat ₹250 night charge (22:00–06:00); airport ₹150 | ✅ Live |
+| Fares | Hourly packages 2h/20 km ₹699 · 4h/40 km ₹1,299 · 8h/80 km ₹2,199 · 12h/120 km ₹2,999; extra ₹14/km, ₹175/h (15 min grace) | ✅ Live |
+| Fares | Fixed one-way route prices from Delhi NCR (Agra ₹2,899 … Manali ₹6,999), held unless route > 15% longer | ✅ Live |
+| Accounts | Customer login (fare visible without login, login only to book); encrypted PII (AES-256-GCM); scrypt passwords | ✅ Live |
+| Owner | Office dashboard: bookings, payments, assign cab, live-link WhatsApp panel, fleet/GPS devices, companies, staff, 2-step login, audit log | ✅ Live |
+| B2B | Company accounts, travel desk, "bill to company", monthly statement, credit limit | ✅ Live |
+| Tracking | GPS (OsmAnd/Traccar), live link per ride (active 20 min before pickup → trip end), sent to customer, company, owner | ✅ Live |
+| Invoice | Rapido-style payment summary + tax invoice (SAC, place of supply, CGST/SGST/IGST, actual km/time from GPS) | ✅ Live |
+| Messaging | WhatsApp free mode (one-tap wa.me) + Meta Cloud API ready; SMS/email fallbacks | ✅ Free mode |
+| Website | Popular route photo slider + gallery (free-licence photos), included/excluded box, floating Call/WhatsApp, automatic help chat, real Dzire photos (commercial taxi + latest 2024–26 model), centred header | ✅ Live |
+| Docs | Corporate contract draft (Claude Doc), project & security report artifact | ✅ Draft |
+
+## 2. Open items (need the owner)
+
+- [ ] Test ₹1 to **shubhcollection@axi** (handle may be wrong – Axis handles are @axl/@axisbank/@okaxis). Paytm QR already verified with a real ₹1.
+- [ ] CA to confirm GST for corporate monthly hire: 5% (reverse charge, client pays) vs 18% with ITC. Site/app invoices currently 5% forward charge.
+- [ ] Own photos of our cabs (yellow plate) – replace free-licence photos.
+- [ ] Render free plan sleeps and **wipes data on each deploy** → move to paid plan + disk (or managed Postgres) before real customers.
+- [ ] Make GitHub repo private; set real SMTP (email OTP/receipts) and Meta WhatsApp tokens.
+- [ ] Udyam (MSME) registration – helps the 45-day payment rule with corporates.
+- [ ] Browser tab title still says "Dzire Cab Booking" (owner to decide).
+
+## 3. Roadmap (suggested, not started)
+
+### 3.1 Booking types like WTi (reviewed wticabs.com/car-rental, 22 Nov 2026)
+WTi offers 4 tabs: **Airport · Outstation One-Way · Outstation Round-Trip · Hourly Rental**. We have one way / round trip / hourly; airport is auto-detected.
+
+| # | Change | Why | Effort |
+|---|---|---|---|
+| 1 | **Airport tab**: "From airport / To airport", terminal (T1/T2/T3), flight number; zone-wise fixed airport fares; 45 min free wait after landing | Airport is the biggest NCR cab segment; fixed price builds trust | M |
+| 2 | **Round trip with Return date + time** instead of a "days" stepper; days computed automatically | Matches how customers think; fewer mistakes | S |
+| 3 | **4-tab search box on the home page** (same tabs as booking) | One-glance entry like WTi/Triveni | S |
+| 4 | **Free cancellation rule** (e.g. free up to 2 h before pickup) shown as a badge + enforced in the app | "Free cancellation" badge is a top trust signal | S |
+| 5 | **Monthly / long-term rental "Get quote" form** (lead to owner via WhatsApp/email) | Corporate & long-term business | S |
+| 6 | **SEO pages**: "Delhi to Agra cab", "Noida airport cab", per city/route, each with FAQ | Google traffic | M |
+| 7 | FAQ section per service; trust strip (Guaranteed rides · 24×7 · Verified drivers) | Conversion | S |
+| 8 | More car types (Ertiga/Innova) when the fleet grows | Groups | L |
+
+### 3.2 Other ideas
+- Chatbot: add more answers from real customer questions; optional AI answers later.
+- Driver app / auto GPS start-stop; customer ratings; coupon codes; referral.
+
+## 4. Tech summary
+Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash routes), Leaflet maps, PWA service worker, Render (Singapore). Details: `README.md`, `CLAUDE.md`.
+
+## 5. Change log (newest first)
+| Date | Change |
+|---|---|
+| 22 Nov 2026 | Real Dzire photos, Our Car gallery, full-width Corporate page, automatic help chat, new footer, project docs/skills saved |
+| 22 Nov 2026 | Route photo slider + gallery; centred arrows; header aligned to page; "Book a GPS-tracked Car"; "Get your car fare" |
+| 22 Nov 2026 | GST-inclusive prices, flat night charge, popular route prices, included/excluded box, fare without login, floating Call/WhatsApp |
+| 22 Nov 2026 | Corporate contract draft; competitor rate comparison (Triveni Cabs) |
+| Nov 2026 | UPI two accounts (Paytm QR verified), Rapido-style invoice, live tracking link, WhatsApp free mode, B2B portal, hourly rental, accounts & encryption, security hardening, Render deploy |
