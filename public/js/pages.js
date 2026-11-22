@@ -166,7 +166,7 @@ export async function renderBooking(main, id) {
           <p class="small mt">Booked by <b>${esc(b.customer.name)}</b> · ${esc(b.customer.phone)} · ${esc(b.customer.email)}<br>ID: ${esc(b.customer.idLabel)} ${esc(b.customer.idMasked)} ${b.customer.idVerified ? '<span class="badge ok">Verified</span>' : b.customer.idFormatValid ? '<span class="badge">Format OK</span>' : '<span class="badge warn">To be checked</span>'}</p></div>
         <div class="card"><h3 class="mb">Luggage</h3><p class="small">${b.luggage.large} large · ${b.luggage.medium} medium · ${b.luggage.small} small${b.luggage.weightKg ? ` · ~${b.luggage.weightKg} kg` : ''}</p>${b.luggage.description ? `<p class="small muted">${esc(b.luggage.description)}</p>` : ''}</div>
         <div class="card"><h3 class="mb">Fare & payment</h3>${fareTable(b.fare)}<p class="small mt">Payment: <b>${esc(b.payment.status)}</b>${b.payment.ref ? ` · Ref ${esc(b.payment.ref)}` : ''}${b.invoiceNo ? ` · Invoice ${esc(b.invoiceNo)}` : ''}</p></div>
-        <div class="card"><h3 class="mb">Booking timeline</h3><ul class="timeline">${b.events.map((e) => `<li>${esc(e.message || e.type)}<time>${esc(fmtDT(e.at.replace(' ', 'T') + (e.at.includes('Z') ? '' : 'Z')))}</time></li>`).join('')}</ul></div>
+        <div class="card"><h3 class="mb">Booking timeline</h3><ul class="timeline">${b.events.map((e) => `<li>${esc(e.message || e.type)}${e.actor && e.actor !== 'customer' ? ` <span class="small muted">· by ${esc(e.actor)}</span>` : ''}<time>${esc(fmtDT(e.at.replace(' ', 'T') + (e.at.includes('Z') ? '' : 'Z')))}</time></li>`).join('')}</ul></div>
         ${canCancel ? '<button class="btn btn-ghost btn-block no-print" id="cancel">Cancel booking</button>' : ''}
       </aside>
     </div></div>`;
@@ -236,7 +236,7 @@ export async function renderInvoice(main, id) {
   catch (e) { main.innerHTML = `<div class="wrap"><div class="alert err">${esc(e.message)}</div><a href="#/booking/${esc(id)}">Back to booking</a></div>`; return; }
   const b = v.booking, f = b.fare, biz = v.business;
   main.innerHTML = `<div class="wrap">
-    <div class="row between no-print mb"><a href="#/booking/${esc(id)}">← Back to booking</a><button class="btn btn-sm" onclick="window.print()">🖨️ Print / Save as PDF</button></div>
+    <div class="row between no-print mb"><a href="#/booking/${esc(id)}">← Back to booking</a><button class="btn btn-sm" id="printBtn">🖨️ Print / Save as PDF</button></div>
     <div class="invoice">
       <div class="inv-head"><div><h1>${esc(biz.name)}</h1><p class="small">${esc(biz.address)}<br>GSTIN: ${esc(biz.gstin)}<br>${esc(biz.phone)} · ${esc(biz.email)}</p></div>
         <div style="text-align:right"><h2 style="color:var(--p)">TAX INVOICE</h2><p class="small">Invoice No: <b>${esc(v.invoiceNo)}</b><br>Date: ${esc(fmtD(v.invoiceAt))}<br>Booking: ${esc(b.id)}<br>SAC: ${esc(v.sac)}</p></div></div>
@@ -251,4 +251,5 @@ export async function renderInvoice(main, id) {
       <p class="small mt">Paid via ${esc(b.payment.method || 'UPI')}${b.payment.ref ? ` (Ref: ${esc(b.payment.ref)})` : ''} on ${b.payment.paidAt ? esc(fmtD(b.payment.paidAt)) : '-'}. Tolls, parking and state taxes, if any, are extra at actuals.</p>
       <p class="small muted mt">GST on passenger transport by motor cab charged @ ${f.gstPct}% (input tax credit not availed). This is a computer-generated invoice and does not require a signature.</p>
     </div></div>`;
+  $('#printBtn').onclick = () => window.print();
 }

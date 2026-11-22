@@ -4,22 +4,28 @@ let tab = 'bookings';
 let trackTimer = null;
 export function stopAdminTimers() { clearInterval(trackTimer); trackTimer = null; }
 
+const me = () => store.get('adminUser') || { username: 'owner', name: 'Owner', role: 'owner' };
+const isOwner = () => me().role === 'owner';
+
 export function renderAdmin(main, params) {
   stopAdminTimers();
-  if (!store.get('adminToken')) return renderLogin(main);
+  // Tokens from before staff accounts ("<exp>.<sig>") are no longer valid
+  if (!store.get('adminToken') || String(store.get('adminToken')).split('.').length !== 3) { store.del('adminToken'); return renderLogin(main); }
   tab = params.get('tab') || tab;
+  const u = me();
   main.innerHTML = `<div class="wrap">
-    <div class="row between"><h1 class="sec-title">Owner dashboard</h1><div class="row"><a class="btn btn-sm btn-acc" href="#/book?source=phone">+ Phone booking</a><button class="btn btn-sm btn-ghost" id="logout">Log out</button></div></div>
+    <div class="row between"><h1 class="sec-title">${isOwner() ? 'Owner dashboard' : 'Office dashboard'}</h1><div class="row"><span class="small muted">Signed in as <b>${esc(u.name)}</b> (${esc(u.username)})</span><a class="btn btn-sm btn-acc" href="#/book?source=phone">+ Phone booking</a><button class="btn btn-sm btn-ghost" id="logout">Log out</button></div></div>
     <div class="stats mt" id="stats"></div>
     <div class="tabs mt2" role="tablist">
       <button data-t="bookings" class="${tab === 'bookings' ? 'on' : ''}">Bookings</button>
       <button data-t="track" class="${tab === 'track' ? 'on' : ''}">Track by car number</button>
       <button data-t="fleet" class="${tab === 'fleet' ? 'on' : ''}">Fleet & GPS</button>
+      <button data-t="security" class="${tab === 'security' ? 'on' : ''}">${isOwner() ? 'Staff & security' : 'My account'}</button>
     </div><div id="tabBody"></div></div>`;
-  $('#logout').onclick = () => { store.del('adminToken'); renderAdmin(main, params); };
+  $('#logout').onclick = () => { store.del('adminToken'); store.del('adminUser'); renderAdmin(main, params); };
   $$('[data-t]').forEach((b) => b.onclick = () => { location.hash = `#/admin?tab=${b.dataset.t}`; });
   loadStats();
-  ({ bookings: tabBookings, track: tabTrack, fleet: tabFleet })[tab]($('#tabBody'), params);
+  ({ bookings: tabBookings, track: tabTrack, fleet: tabFleet, security: tabSecurity }[tab] || tabBookings)($('#tabBody'), params);
 }
 
 function handleAuth(e, main) {
@@ -28,14 +34,22 @@ function handleAuth(e, main) {
 }
 
 function renderLogin(main) {
-  main.innerHTML = `<div class="wrap" style="max-width:420px"><form class="card" id="lf"><h2 class="mb">Owner login</h2>
+  main.innerHTML = `<div class="wrap" style="max-width:420px"><form class="card" id="lf"><h2 class="mb">Office login</h2>
+    <label class="f">Username<input id="un" value="owner" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
     <label class="f">Password<input type="password" id="pw" required autocomplete="current-password"></label>
+    <label class="f" id="cw" hidden>Authenticator code<input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6-digit code"></label>
     <div class="alert err" id="le" hidden></div><button class="btn btn-block mt">Log in</button>
-    <p class="small muted mt">Set the password with ADMIN_PASSWORD in the server .env file.</p></form></div>`;
+    <p class="small muted mt">Owner: username <b>owner</b> with the ADMIN_PASSWORD set on the server. Staff: the username the owner created for you.</p></form></div>`;
   $('#lf').onsubmit = async (e) => {
     e.preventDefault();
-    try { const r = await api('/api/admin/login', { method: 'POST', body: { password: $('#pw').value } }); store.set('adminToken', r.token); renderAdmin(main, new URLSearchParams()); }
-    catch (er) { const x = $('#le'); x.textContent = er.message; x.hidden = false; }
+    const btn = $('button', e.target); busy(btn, true);
+    try {
+      const r = await api('/api/admin/login', { method: 'POST', body: { username: $('#un').value, password: $('#pw').value, code: $('#code').value || undefined } });
+      store.set('adminToken', r.token); store.set('adminUser', r.user); renderAdmin(main, new URLSearchParams());
+    } catch (er) {
+      if (er.data?.need2fa) { $('#cw').hidden = false; $('#code').focus(); }
+      const x = $('#le'); x.textContent = er.message; x.hidden = false;
+    } finally { busy(btn, false); }
   };
 }
 
@@ -82,8 +96,11 @@ async function tabBookings(el) {
       else if (act === 'idok') { await api(`/api/admin/bookings/${id}/verify-id`, { method: 'POST', admin: true, body: { verified: true } }); toast('ID marked verified'); }
       else if (act === 'iddoc') {
         const r = await fetch(`/api/admin/bookings/${id}/id-doc`, { headers: { Authorization: 'Bearer ' + store.get('adminToken') } });
-        if (!r.ok) return toast('Could not open document', true);
-        window.open(URL.createObjectURL(await r.blob()), '_blank');
+        if (!r.ok) return toast(r.status === 401 ? 'Session expired – log in again' : 'Could not open document', true);
+        const blob = await r.blob(), url = URL.createObjectURL(blob);
+        if (blob.type === 'application/pdf') { const a = document.createElement('a'); a.href = url; a.download = `${id}-id.pdf`; a.click(); }
+        else window.open(url, '_blank');
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
         return;
       }
       load(); loadStats();
@@ -171,7 +188,7 @@ async function tabFleet(el) {
       <label class="f">Model<input name="model" value="Maruti Suzuki Dzire"></label>
       <label class="f">Colour<input name="color"></label><label class="f">Fuel<input name="fuel" value="CNG + Petrol"></label>
       <label class="f">Year<input name="year" type="number" min="2000" max="2030"></label>
-      <label class="f">GPS device ID / IMEI<input name="gpsDeviceId" placeholder="as configured in tracker"></label>
+      <label class="f">GPS device ID / IMEI<span class="row" style="gap:6px;flex-wrap:nowrap"><input name="gpsDeviceId" placeholder="tracker IMEI, or Generate" style="flex:1;min-width:0"><button type="button" class="btn btn-sm btn-ghost" id="genId">Generate</button></span><span class="hint">At least 12 characters. This ID is what lets a device send the car's position, so keep it private.</span></label>
       <label class="f">Driver name<input name="driverName"></label><label class="f">Driver mobile<input name="driverPhone" type="tel"></label>
     </div><label class="row small mt" style="gap:8px"><input type="checkbox" name="active" checked style="width:auto;min-height:auto"> Active</label>
     <button class="btn mt">Save vehicle</button></form></div>
@@ -180,7 +197,7 @@ async function tabFleet(el) {
         <li><b>GPS tracker / Traccar:</b> point the device or Traccar forwarder to <code>${esc(location.origin)}/gps/osmand?id=&lt;GPS device ID&gt;&amp;lat=..&amp;lon=..&amp;timestamp=..&amp;speed=..</code> (OsmAnd protocol).</li>
         <li><b>Driver phone:</b> install the free <i>Traccar Client</i> app (Android/iOS), set server URL <code>${esc(location.origin)}/gps/osmand</code> and device identifier = the GPS device ID above.</li>
         <li><b>Vendor webhook / API:</b> <code>POST ${esc(location.origin)}/api/gps/ping</code> with header <code>X-Device-Key</code> and JSON <code>{"deviceId","lat","lng","speed","heading","ts"}</code>.</li>
-        <li><b>Test without a car:</b> run <code>npm run simulate -- BOOKING_ID</code> on the server to drive the demo Dzire along that booking's route.</li>
+        <li><b>Test without a car:</b> run <code>npm run simulate -- BOOKING_ID --device &lt;GPS device ID&gt; --url ${esc(location.origin)}</code> to drive the car along that booking's route.</li>
       </ol></div>`;
   const load = async () => {
     try {
@@ -188,7 +205,7 @@ async function tabFleet(el) {
       $('#vrows').innerHTML = vs.map((v) => `<tr><td><b>${esc(v.number)}</b><br><span class="small muted">${esc(v.model)} · ${esc(v.color || '')}</span>${v.active ? '' : ' <span class="badge err">inactive</span>'}</td>
         <td class="small">${esc(v.driver_name || '-')}<br>${esc(v.driver_phone || '')}</td>
         <td class="small">${esc(v.gps_device_id || '-')}<br>${v.live ? '<span class="live-dot"></span>live' : v.last ? 'seen ' + esc(fmtDT(v.last.ts)) : 'no data'}</td>
-        <td><a class="btn btn-sm btn-ghost" href="#/admin?tab=track&car=${esc(v.number)}">Track</a> <button class="btn btn-sm btn-ghost" data-edit='${esc(JSON.stringify(v))}'>Edit</button></td></tr>`).join('');
+        <td><a class="btn btn-sm btn-ghost" href="#/admin?tab=track&car=${esc(v.number)}">Track</a> ${isOwner() ? `<button class="btn btn-sm btn-ghost" data-edit='${esc(JSON.stringify(v))}'>Edit</button>` : ''}</td></tr>`).join('');
     } catch (e) { handleAuth(e); }
   };
   $('#vrows').onclick = (e) => {
@@ -198,12 +215,102 @@ async function tabFleet(el) {
     f.gpsDeviceId.value = v.gps_device_id || ''; f.driverName.value = v.driver_name || ''; f.driverPhone.value = v.driver_phone || ''; f.active.checked = !!v.active;
     f.scrollIntoView({ behavior: 'smooth' });
   };
+  $('#genId').onclick = () => {
+    const b = crypto.getRandomValues(new Uint8Array(8));
+    $('#vf').gpsDeviceId.value = 'dz-' + [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  };
+  if (!isOwner()) { $('#vf').innerHTML = '<h3 class="mb">Add / update vehicle</h3><p class="small muted">Only the owner can add vehicles or change GPS device IDs.</p>'; }
   $('#vf').onsubmit = async (e) => {
     e.preventDefault();
     const f = e.target, body = Object.fromEntries(new FormData(f)); body.active = f.active.checked;
     const btn = $('button', f); busy(btn, true);
     try { await api('/api/admin/vehicles', { method: 'POST', admin: true, body }); toast('Vehicle saved'); f.reset(); load(); }
     catch (er) { handleAuth(er); } finally { busy(btn, false); }
+  };
+  load();
+}
+
+// ---------- staff & security ----------
+async function tabSecurity(el) {
+  el.innerHTML = `<div class="grid g2">
+      <div class="card" id="mfa"><h3 class="mb">2-step login</h3><span class="spinner"></span></div>
+      ${isOwner() ? '' : `<form class="card" id="pwf"><h3 class="mb">Change my password</h3>
+        <label class="f">Current password<input type="password" name="current" required autocomplete="current-password"></label>
+        <label class="f">New password (min 10 characters)<input type="password" name="next" required minlength="10" autocomplete="new-password"></label>
+        <button class="btn mt">Change password</button></form>`}
+      ${isOwner() ? `<form class="card" id="sf"><h3 class="mb">Add staff member</h3>
+        <label class="f">Name<input name="name" required></label>
+        <label class="f">Username<input name="username" required placeholder="e.g. ravi" autocapitalize="none" spellcheck="false"></label>
+        <label class="f">Starting password (min 10 characters)<input name="password" type="password" required minlength="10" autocomplete="new-password"></label>
+        <p class="small muted">Staff can handle bookings, confirm payments and track cars. Only the owner can add vehicles, change GPS IDs, manage staff and see the activity log.</p>
+        <button class="btn mt">Add staff</button></form>` : ''}
+    </div>
+    ${isOwner() ? `<div class="card mt tbl-wrap"><h3 class="mb">Staff</h3><table class="tbl" style="min-width:560px"><thead><tr><th>Staff</th><th>2-step</th><th>Last login</th><th>Status</th><th></th></tr></thead><tbody id="srows"></tbody></table></div>
+    <div class="card mt tbl-wrap"><h3 class="mb">Activity log</h3><p class="small muted mb">Logins, failed logins, staff and vehicle changes, and every time an ID document is opened. Booking actions are also shown with the staff name in each booking's timeline.</p>
+      <table class="tbl" style="min-width:620px"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Detail</th><th>IP</th></tr></thead><tbody id="arows"></tbody></table></div>` : ''}`;
+
+  const mfa = async () => {
+    const box = $('#mfa');
+    try {
+      const m = await api('/api/admin/me', { admin: true });
+      if (m.twoFactor) {
+        box.innerHTML = `<h3 class="mb">2-step login <span class="badge ok">On</span></h3><p class="small">Logging in needs your password <b>and</b> a code from your authenticator app.</p>
+          <form id="off" class="row mt"><input id="offc" inputmode="numeric" maxlength="6" placeholder="Current code" style="max-width:160px" required><button class="btn btn-sm btn-ghost">Turn off</button></form>`;
+        $('#off').onsubmit = async (e) => { e.preventDefault(); try { await api('/api/admin/2fa/disable', { method: 'POST', admin: true, body: { code: $('#offc').value } }); toast('2-step login turned off'); mfa(); } catch (er) { handleAuth(er); } };
+      } else {
+        box.innerHTML = `<h3 class="mb">2-step login <span class="badge warn">Off</span></h3><p class="small">Protect this account with a 6-digit code from Google Authenticator, Microsoft Authenticator or Authy on your phone.</p><button class="btn mt" id="on">Set up 2-step login</button><div id="setup"></div>`;
+        $('#on').onclick = async () => {
+          try {
+            const s = await api('/api/admin/2fa/setup', { method: 'POST', admin: true, body: {} });
+            $('#on').hidden = true;
+            $('#setup').innerHTML = `<ol class="small mt" style="padding-left:18px"><li>Open your authenticator app and scan this QR code.</li><li>Or type this key: <code>${esc(s.secret.replace(/(.{4})/g, '$1 ').trim())}</code></li><li>Enter the 6-digit code the app shows.</li></ol>
+              <img src="${s.qr}" alt="2-step login QR code" width="200" height="200" style="display:block;margin:10px 0;border-radius:8px">
+              <form id="en" class="row"><input id="enc" inputmode="numeric" maxlength="6" placeholder="6-digit code" style="max-width:160px" required autocomplete="one-time-code"><button class="btn btn-sm">Turn on</button></form>`;
+            $('#en').onsubmit = async (e) => { e.preventDefault(); try { await api('/api/admin/2fa/enable', { method: 'POST', admin: true, body: { code: $('#enc').value } }); toast('2-step login is on'); mfa(); } catch (er) { handleAuth(er); } };
+          } catch (er) { handleAuth(er); }
+        };
+      }
+    } catch (er) { handleAuth(er); }
+  };
+  mfa();
+
+  if (!isOwner()) {
+    $('#pwf').onsubmit = async (e) => {
+      e.preventDefault();
+      try { await api('/api/admin/password', { method: 'POST', admin: true, body: Object.fromEntries(new FormData(e.target)) }); toast('Password changed – log in again'); store.del('adminToken'); renderLogin($('#main')); }
+      catch (er) { handleAuth(er); }
+    };
+    return;
+  }
+
+  const load = async () => {
+    try {
+      const [staff, log] = await Promise.all([api('/api/admin/staff', { admin: true }), api('/api/admin/audit', { admin: true })]);
+      $('#srows').innerHTML = staff.length ? staff.map((s) => `<tr><td><b>${esc(s.name)}</b><br><span class="small muted">${esc(s.username)}</span></td>
+        <td>${s.twoFactor ? '<span class="badge ok">On</span>' : '<span class="badge warn">Off</span>'}</td>
+        <td class="small">${s.last_login_at ? esc(fmtDT(s.last_login_at)) : 'never'}</td>
+        <td>${s.active ? '<span class="badge ok">Active</span>' : '<span class="badge err">Disabled</span>'}</td>
+        <td><div class="row" style="gap:6px">
+          <button class="btn btn-sm btn-ghost" data-s="${esc(s.username)}" data-a="${s.active ? 'disable' : 'enable'}">${s.active ? 'Disable' : 'Enable'}</button>
+          <button class="btn btn-sm btn-ghost" data-s="${esc(s.username)}" data-a="pw">Reset password</button>
+          ${s.twoFactor ? `<button class="btn btn-sm btn-ghost" data-s="${esc(s.username)}" data-a="2fa">Reset 2-step</button>` : ''}</div></td></tr>`).join('')
+        : '<tr><td colspan="5" class="muted">No staff yet. Add one with the form above.</td></tr>';
+      $('#arows').innerHTML = log.length ? log.map((a) => `<tr><td class="small">${esc(fmtDT(a.at.replace(' ', 'T') + 'Z'))}</td><td>${esc(a.actor)}</td><td>${a.action === 'login_failed' ? '<span class="badge err">login failed</span>' : esc(a.action.replace(/_/g, ' '))}</td><td class="small">${esc(a.detail || '')}</td><td class="small muted">${esc(a.ip || '')}</td></tr>`).join('')
+        : '<tr><td colspan="5" class="muted">No activity yet.</td></tr>';
+    } catch (er) { handleAuth(er); }
+  };
+  $('#srows').onclick = async (e) => {
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    const body = { username: b.dataset.s };
+    if (b.dataset.a === 'disable') body.active = false;
+    if (b.dataset.a === 'pw') { const p = prompt(`New password for ${b.dataset.s} (min 10 characters)`); if (!p) return; body.password = p; }
+    if (b.dataset.a === '2fa') { if (!confirm(`Reset 2-step login for ${b.dataset.s}? They can then log in with only their password and should set it up again.`)) return; body.reset2fa = true; }
+    try { await api('/api/admin/staff', { method: 'POST', admin: true, body }); toast('Saved'); load(); } catch (er) { handleAuth(er); }
+  };
+  $('#sf').onsubmit = async (e) => {
+    e.preventDefault();
+    try { await api('/api/admin/staff', { method: 'POST', admin: true, body: Object.fromEntries(new FormData(e.target)) }); toast('Staff member added'); e.target.reset(); load(); }
+    catch (er) { handleAuth(er); }
   };
   load();
 }

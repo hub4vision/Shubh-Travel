@@ -23,16 +23,16 @@ npm install
 npm start            # http://localhost:3000
 npm test             # fare + ID validation unit tests
 ```
-Owner dashboard: `#/admin` (default password `admin123` – change it in `.env`).
+Owner dashboard: `#/admin`, username `owner`, password = `ADMIN_PASSWORD` (dev default `admin123`). Under **Staff & security** the owner can add staff logins, turn on 2-step login (authenticator app) and see the activity log.
 In dev mode the OTP is shown on screen and printed in the server console because no SMS gateway is configured yet.
 
 ### Simulate the car moving
 1. Make a booking, confirm payment in `#/admin`, assign `DL1CAB1234`, then click **Start trip**.
-2. `npm run simulate -- <BOOKING_ID>` drives the demo Dzire along that booking's route.
+2. `npm run simulate -- <BOOKING_ID>` drives the demo Dzire along that booking's route (device `dzire01` locally; on a production server add `--device <GPS device ID> --url https://<domain>`).
 3. Open the booking page or **Owner → Track by car number** to watch it.
 
 ## Connect the real GPS
-Set the car's **GPS device ID** in Owner → Fleet & GPS, then use one of these:
+Set the car's **GPS device ID** in Owner → Fleet & GPS (at least 12 characters: the tracker IMEI or click **Generate**). The ID is what lets a device post positions, so keep it private. Then use one of these:
 - **GPS tracker or Traccar server:** forward positions (OsmAnd protocol) to `https://<domain>/gps/osmand?id=<deviceId>&lat=&lon=&timestamp=&speed=&bearing=`.
 - **Driver's phone:** install the free *Traccar Client* app (Android/iOS), set server URL `https://<domain>/gps/osmand` and identifier = device ID.
 - **Vendor API/webhook:** `POST /api/gps/ping`, header `X-Device-Key: <GPS_DEVICE_KEY>`, body `{deviceId, lat, lng, speed, heading, ts}` (a single object or an array).
@@ -46,6 +46,12 @@ Set the car's **GPS device ID** in Owner → Fleet & GPS, then use one of these:
 5. Drive the demo car remotely with `npm run simulate -- <BOOKING_ID> --url https://<your-render-url>`.
 
 The server will not start in production with the default admin password or secret key.
+
+## Security summary
+- **Customers:** each booking has its own random 192-bit access token. OTPs are stored only as HMAC hashes, and ID numbers and uploaded ID documents are AES-256-GCM encrypted.
+- **Office:** owner and staff accounts (scrypt-hashed passwords) with optional TOTP 2-step login. Sessions are signed, last 12 hours, and are revoked when the password changes or a staff account is disabled.
+- **Activity log:** records logins, failed logins, staff and vehicle changes, and every ID-document view. Every booking event records who did it.
+- **Headers:** Content-Security-Policy, HSTS (on HTTPS), X-Frame-Options, nosniff, Referrer-Policy and Permissions-Policy.
 
 ## Go-live checklist
 1. Copy `.env.example` to `.env` and set the admin password, secret key, UPI ID, phone, GSTIN, and SMS/SMTP gateway. Set `SHOW_OTP=0`.

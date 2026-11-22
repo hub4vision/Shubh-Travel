@@ -15,8 +15,18 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '4mb' }));
+// Content-Security-Policy: scripts only from this site + the SRI-pinned Leaflet on unpkg; no inline scripts.
+const CSP = [
+  "default-src 'self'", "script-src 'self' https://unpkg.com", "style-src 'self' 'unsafe-inline' https://unpkg.com",
+  "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://unpkg.com", "connect-src 'self'", "font-src 'self'",
+  "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'self'", "worker-src 'self'", "manifest-src 'self'",
+].join('; ');
 app.use((req, res, next) => {
-  res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'SAMEORIGIN' });
+  res.set({
+    'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'SAMEORIGIN',
+    'Content-Security-Policy': CSP, 'Permissions-Policy': 'camera=(), microphone=(), payment=(), geolocation=(self)',
+  });
+  if (req.secure) res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   next();
 });
 
@@ -36,8 +46,11 @@ function rateLimit(key, max, windowMs) {
   if (hits.size > 5000) hits.clear();
 }
 
-function logEvent(id, type, message) {
-  db.prepare('INSERT INTO booking_events(booking_id, type, message) VALUES (?,?,?)').run(id, type, message || null);
+function logEvent(id, type, message, actor = null) {
+  db.prepare('INSERT INTO booking_events(booking_id, type, message, actor) VALUES (?,?,?,?)').run(id, type, message || null, actor);
+}
+function audit(req, action, detail = null, actor = req.admin?.username || '-') {
+  db.prepare('INSERT INTO audit_log(actor, action, detail, ip) VALUES (?,?,?,?)').run(actor, action, detail && String(detail).slice(0, 300), req.ip || null);
 }
 
 const STATUS_LABELS = {
@@ -72,7 +85,7 @@ function serialize(b, { admin = false } = {}) {
     vehicle: v ? { number: v.number, model: v.model, color: v.color, driverName: v.driver_name, driverPhone: v.driver_phone } : null,
     tripStartedAt: b.trip_started_at, tripEndedAt: b.trip_ended_at,
     invoiceNo: b.invoice_no, invoiceAt: b.invoice_at,
-    events: db.prepare('SELECT at, type, message FROM booking_events WHERE booking_id = ? ORDER BY id').all(b.id),
+    events: db.prepare('SELECT at, type, message, actor FROM booking_events WHERE booking_id = ? ORDER BY id').all(b.id).map((e) => (admin ? e : { at: e.at, type: e.type, message: e.message })),
   };
   if (admin) out.idNumber = (() => { try { return sec.decrypt(b.id_number_enc); } catch { return null; } })();
   return out;
@@ -90,14 +103,50 @@ function authBooking(req) {
   return b;
 }
 
-// Admin sessions: signed "<expiry>.<hmac>" tokens, so they survive restarts (e.g. free-tier
-// spin-down). The password is part of the signature: changing ADMIN_PASSWORD logs everyone out.
-const signAdmin = (exp) => sec.hmac(`admin:${exp}:${cfg.adminPassword}`);
+// ---------- owner & staff accounts ----------
+// "owner" logs in with ADMIN_PASSWORD (env). Staff accounts are created by the owner and stored with scrypt hashes.
+// Either can turn on 2-step login (TOTP authenticator app).
+const setting = (k) => db.prepare('SELECT value FROM settings WHERE key = ?').get(k)?.value ?? null;
+const setSetting = (k, v) => db.prepare('INSERT INTO settings(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, v == null ? null : String(v));
+
+function loadAccount(uid) {
+  if (uid === 'owner') {
+    return { uid, username: 'owner', name: 'Owner', role: 'owner', active: 1, keyMaterial: cfg.adminPassword,
+      totp: setting('owner_totp'), totpPending: setting('owner_totp_pending'), totpLast: Number(setting('owner_totp_last') || 0) };
+  }
+  const s = /^\d+$/.test(String(uid)) ? db.prepare('SELECT * FROM staff WHERE id = ?').get(Number(uid)) : null;
+  return s && { uid: String(s.id), id: s.id, username: s.username, name: s.name, role: 'staff', active: s.active, keyMaterial: s.password_hash,
+    totp: s.totp_secret, totpPending: s.totp_pending, totpLast: s.totp_last };
+}
+function saveTotp(acc, { secret, pending, last }) {
+  if (acc.role === 'owner') {
+    if (secret !== undefined) setSetting('owner_totp', secret);
+    if (pending !== undefined) setSetting('owner_totp_pending', pending);
+    if (last !== undefined) setSetting('owner_totp_last', last);
+  } else {
+    if (secret !== undefined) db.prepare('UPDATE staff SET totp_secret = ? WHERE id = ?').run(secret, acc.id);
+    if (pending !== undefined) db.prepare('UPDATE staff SET totp_pending = ? WHERE id = ?').run(pending, acc.id);
+    if (last !== undefined) db.prepare('UPDATE staff SET totp_last = ? WHERE id = ?').run(last, acc.id);
+  }
+}
+
+// Session token "<expiry>.<account>.<hmac>": survives restarts, expires in 12 h, and stops working as soon as
+// that account's password changes (owner: ADMIN_PASSWORD; staff: password hash) or the staff account is disabled.
+const signAdmin = (exp, acc) => sec.hmac(`admin:${exp}:${acc.uid}:${acc.keyMaterial}`);
 function isAdmin(req) {
-  const [exp, sig] = (req.get('authorization') || '').replace(/^Bearer\s+/i, '').split('.');
-  return !!(exp && sig && Number(exp) > Date.now() && sec.safeEqual(sig, signAdmin(exp)));
+  if (req.admin !== undefined) return !!req.admin;
+  req.admin = null;
+  const [exp, uid, sig] = (req.get('authorization') || '').replace(/^Bearer\s+/i, '').split('.');
+  if (!exp || !uid || !sig || !(Number(exp) > Date.now())) return false;
+  const acc = loadAccount(uid);
+  if (!acc || !acc.active || !sec.safeEqual(sig, signAdmin(exp, acc))) return false;
+  req.admin = { uid: acc.uid, username: acc.username, name: acc.name, role: acc.role };
+  return true;
 }
 const requireAdmin = (req, res, next) => (isAdmin(req) ? next() : next(new HttpError(401, 'Admin login required')));
+const requireOwner = (req, res, next) => (!isAdmin(req) ? next(new HttpError(401, 'Admin login required'))
+  : req.admin.role !== 'owner' ? next(new HttpError(403, 'Only the owner can do this')) : next());
+const who = (req) => req.admin?.username || 'customer';
 
 function parsePlace(p, label) {
   if (!p || !String(p.name || '').trim()) throw bad(`${label} location is required`);
@@ -158,8 +207,8 @@ function confirmPayment(b, method, ref, by) {
     db.prepare(`UPDATE bookings SET payment_status='paid', payment_method=COALESCE(?, payment_method), payment_ref=COALESCE(?, payment_ref),
       paid_at=COALESCE(paid_at, ?), status=CASE WHEN status IN ('payment_pending','payment_review') THEN 'confirmed' ELSE status END,
       invoice_no=?, invoice_at=COALESCE(invoice_at, ?) WHERE id=?`).run(method || null, ref || null, nowIso(), inv, nowIso(), b.id);
-    logEvent(b.id, 'payment', `Payment received (${method || b.payment_method || 'UPI'}${ref ? ', ref ' + ref : ''}) – verified by ${by}`);
-    logEvent(b.id, 'invoice', `Invoice ${inv} issued`);
+    logEvent(b.id, 'payment', `Payment received (${method || b.payment_method || 'UPI'}${ref ? ', ref ' + ref : ''}) – verified by ${by}`, by);
+    logEvent(b.id, 'invoice', `Invoice ${inv} issued`, by);
     return inv;
   });
 }
@@ -237,6 +286,8 @@ app.post('/api/bookings', wrap(async (req, res) => {
     if (!m) throw bad('ID document must be a PNG, JPG, WEBP or PDF');
     const buf = Buffer.from(m[3], 'base64');
     if (buf.length > 2.5 * 1024 * 1024) throw bad('ID document must be under 2.5 MB');
+    const magic = { png: [0x89, 0x50, 0x4e, 0x47], jpeg: [0xff, 0xd8, 0xff], webp: [0x52, 0x49, 0x46, 0x46], pdf: [0x25, 0x50, 0x44, 0x46] }[m[2] || 'pdf'];
+    if (!magic.every((x, i) => buf[i] === x)) throw bad('ID document file is damaged or not the type it claims to be');
     idDoc = { ext: m[2] || 'pdf', buf };
   }
 
@@ -245,7 +296,8 @@ app.post('/api/bookings', wrap(async (req, res) => {
   const id = `ST${String(date.getFullYear()).slice(2)}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}${sec.token(3).toUpperCase()}`;
   const accessToken = sec.token();
   let docFile = null;
-  if (idDoc) { docFile = `${id}.${idDoc.ext}`; fs.writeFileSync(path.join(dataDir, 'uploads', docFile), idDoc.buf); }
+  // ID documents are stored AES-256-GCM encrypted (.enc); only an owner/staff request decrypts them.
+  if (idDoc) { docFile = `${id}.${idDoc.ext}.enc`; fs.writeFileSync(path.join(dataDir, 'uploads', docFile), sec.encryptBuf(idDoc.buf)); }
 
   db.prepare(`INSERT INTO bookings (id, access_token, status, source, pickup_name, pickup_lat, pickup_lng, drop_name, drop_lat, drop_lng, airport,
     pickup_at, trip_type, days, car_type, distance_km, duration_min, route_source, route_json, fare_json, total,
@@ -257,8 +309,8 @@ app.post('/api/bookings', wrap(async (req, res) => {
     JSON.stringify({ geometry: route.geometry, steps: route.steps }), JSON.stringify(fare), fare.total,
     name, V.normPhone(c.phone), String(c.email).trim().toLowerCase(), idType, sec.encrypt(idNorm), V.maskId(idType, idNorm),
     idCheck.ok ? 1 : 0, docFile, JSON.stringify(passengers), JSON.stringify(trip.luggage), String(body.notes || '').slice(0, 500));
-  logEvent(id, 'created', `Booking created (${admin && body.source === 'phone' ? 'phone booking by admin' : 'website'})`);
-  if (!idCheck.ok) logEvent(id, 'id_warning', `ID format check: ${idCheck.error}`);
+  logEvent(id, 'created', `Booking created (${admin && body.source === 'phone' ? 'phone booking by admin' : 'website'})`, who(req));
+  if (!idCheck.ok) logEvent(id, 'id_warning', `ID format check: ${idCheck.error}`, who(req));
   const b = getBooking(id);
   const otp = await issueOtp(b);
   res.status(201).json({ id, token: accessToken, total: fare.total, idCheck: { ok: idCheck.ok, error: idCheck.error }, otp });
@@ -293,7 +345,7 @@ app.post('/api/bookings/:id/otp/verify', (req, res) => {
   }
   db.prepare('UPDATE otps SET used = 1 WHERE id = ?').run(o.id);
   db.prepare("UPDATE bookings SET status='payment_pending', otp_verified_at=? WHERE id=?").run(nowIso(), b.id);
-  logEvent(b.id, 'otp', 'Mobile & email verified by OTP');
+  logEvent(b.id, 'otp', 'Mobile & email verified by OTP', who(req));
   res.json({ ok: true, status: 'payment_pending' });
 });
 
@@ -314,7 +366,7 @@ app.post('/api/bookings/:id/payment', (req, res) => {
   if (dup) throw bad('This transaction ID is already used for another booking');
   db.prepare("UPDATE bookings SET status='payment_review', payment_status='submitted', payment_method=?, payment_ref=? WHERE id=?")
     .run(String(req.body.method || 'UPI').slice(0, 20), ref, b.id);
-  logEvent(b.id, 'payment_submitted', `Customer submitted UPI reference ${ref}`);
+  logEvent(b.id, 'payment_submitted', `Customer submitted UPI reference ${ref}`, who(req));
   res.json({ ok: true, status: 'payment_review' });
 });
 
@@ -322,7 +374,7 @@ app.post('/api/bookings/:id/cancel', (req, res) => {
   const b = authBooking(req);
   if (['on_trip', 'completed', 'cancelled'].includes(b.status)) throw bad('This booking can no longer be cancelled');
   db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);
-  logEvent(b.id, 'cancelled', `Cancelled by ${isAdmin(req) ? 'admin' : 'customer'}${req.body.reason ? ': ' + String(req.body.reason).slice(0, 200) : ''}${b.payment_status === 'paid' ? ' – refund to be processed' : ''}`);
+  logEvent(b.id, 'cancelled', `Cancelled by ${who(req)}${req.body.reason ? ': ' + String(req.body.reason).slice(0, 200) : ''}${b.payment_status === 'paid' ? ' – refund to be processed' : ''}`, who(req));
   res.json({ ok: true });
 });
 
@@ -400,10 +452,97 @@ app.all('/gps/osmand', (req, res) => {
 
 // ---------- admin ----------
 app.post('/api/admin/login', (req, res) => {
+  const username = String(req.body.username || 'owner').trim().toLowerCase() || 'owner';
   rateLimit('admin:' + req.ip, 10, 600000);
-  if (!sec.safeEqual(req.body.password || '', cfg.adminPassword)) throw new HttpError(401, 'Wrong password');
+  rateLimit('adminuser:' + username, 10, 600000);
+  let acc = null;
+  if (username === 'owner') { if (sec.safeEqual(req.body.password || '', cfg.adminPassword)) acc = loadAccount('owner'); }
+  else {
+    const s = db.prepare('SELECT * FROM staff WHERE username = ?').get(username);
+    if (s && s.active && sec.verifyPassword(req.body.password || '', s.password_hash)) acc = loadAccount(String(s.id));
+  }
+  if (!acc) { audit(req, 'login_failed', 'wrong username or password', username); throw new HttpError(401, 'Wrong username or password'); }
+  if (acc.totp) {
+    if (!req.body.code) { const e = new HttpError(401, 'Enter the 6-digit code from your authenticator app'); e.extra = { need2fa: true }; throw e; }
+    const step = sec.totpVerify(acc.totp, String(req.body.code).trim(), acc.totpLast);
+    if (!step) { audit(req, 'login_failed', 'wrong 2-step code', username); const e = new HttpError(401, 'Wrong or expired authenticator code'); e.extra = { need2fa: true }; throw e; }
+    saveTotp(acc, { last: step });
+  }
+  if (acc.role === 'staff') db.prepare('UPDATE staff SET last_login_at = ? WHERE id = ?').run(nowIso(), acc.id);
+  audit(req, 'login', acc.totp ? 'with 2-step code' : 'password only', acc.username);
   const exp = Date.now() + 12 * 3600000;
-  res.json({ token: `${exp}.${signAdmin(exp)}` });
+  res.json({ token: `${exp}.${acc.uid}.${signAdmin(exp, acc)}`, user: { username: acc.username, name: acc.name, role: acc.role } });
+});
+
+app.get('/api/admin/me', requireAdmin, (req, res) => {
+  const acc = loadAccount(req.admin.uid);
+  res.json({ ...req.admin, twoFactor: !!acc.totp });
+});
+
+// 2-step login setup for the logged-in account: setup → scan QR → enable with a code
+app.post('/api/admin/2fa/setup', requireAdmin, wrap(async (req, res) => {
+  const acc = loadAccount(req.admin.uid);
+  if (acc.totp) throw bad('2-step login is already on');
+  const secret = sec.totpSecret();
+  saveTotp(acc, { pending: secret });
+  const label = encodeURIComponent(`${cfg.business.name}:${acc.username}`);
+  const url = `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(cfg.business.name)}&algorithm=SHA1&digits=6&period=30`;
+  res.json({ secret, qr: await QRCode.toDataURL(url, { margin: 1, width: 220 }) });
+}));
+app.post('/api/admin/2fa/enable', requireAdmin, (req, res) => {
+  const acc = loadAccount(req.admin.uid);
+  if (!acc.totpPending) throw bad('Start the setup first');
+  const step = sec.totpVerify(acc.totpPending, String(req.body.code || '').trim());
+  if (!step) throw bad('Code did not match. Check the phone clock and try the newest code.');
+  saveTotp(acc, { secret: acc.totpPending, pending: null, last: step });
+  audit(req, '2fa_enabled');
+  res.json({ ok: true });
+});
+app.post('/api/admin/2fa/disable', requireAdmin, (req, res) => {
+  const acc = loadAccount(req.admin.uid);
+  if (!acc.totp) return res.json({ ok: true });
+  if (!sec.totpVerify(acc.totp, String(req.body.code || '').trim(), acc.totpLast)) throw bad('Enter a current code from your authenticator app to turn 2-step login off');
+  saveTotp(acc, { secret: null, pending: null, last: 0 });
+  audit(req, '2fa_disabled');
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/password', requireAdmin, (req, res) => {
+  if (req.admin.role === 'owner') throw bad('The owner password is set with ADMIN_PASSWORD on the server (Render → Environment)');
+  const s = db.prepare('SELECT * FROM staff WHERE id = ?').get(Number(req.admin.uid));
+  if (!sec.verifyPassword(req.body.current || '', s.password_hash)) throw bad('Current password is wrong');
+  if (String(req.body.next || '').length < 10) throw bad('New password must be at least 10 characters');
+  db.prepare('UPDATE staff SET password_hash = ? WHERE id = ?').run(sec.hashPassword(req.body.next), s.id);
+  audit(req, 'password_changed');
+  res.json({ ok: true, relogin: true });
+});
+
+// Staff management (owner only)
+app.get('/api/admin/staff', requireOwner, (req, res) => {
+  res.json(db.prepare('SELECT id, username, name, active, created_at, last_login_at, totp_secret IS NOT NULL AS twoFactor FROM staff ORDER BY active DESC, username').all());
+});
+app.post('/api/admin/staff', requireOwner, (req, res) => {
+  const b = req.body || {};
+  const username = String(b.username || '').trim().toLowerCase();
+  if (!/^[a-z][a-z0-9._-]{2,30}$/.test(username) || username === 'owner') throw bad('Username: 3–31 letters/digits, starting with a letter (not "owner")');
+  const name = String(b.name || '').trim().slice(0, 60);
+  const ex = db.prepare('SELECT * FROM staff WHERE username = ?').get(username);
+  if (b.password && String(b.password).length < 10) throw bad('Password must be at least 10 characters');
+  if (!ex) {
+    if (!b.password) throw bad('Set a password for the new staff member');
+    if (!name) throw bad('Enter the staff member\'s name');
+    db.prepare('INSERT INTO staff (username, name, password_hash) VALUES (?,?,?)').run(username, name, sec.hashPassword(b.password));
+    audit(req, 'staff_added', username);
+  } else {
+    db.prepare('UPDATE staff SET name = ?, active = ? WHERE id = ?').run(name || ex.name, b.active === false ? 0 : 1, ex.id);
+    if (b.password) db.prepare('UPDATE staff SET password_hash = ? WHERE id = ?').run(sec.hashPassword(b.password), ex.id);
+    if (b.reset2fa) db.prepare('UPDATE staff SET totp_secret = NULL, totp_pending = NULL, totp_last = 0 WHERE id = ?').run(ex.id);
+    audit(req, 'staff_updated', `${username}${b.active === false ? ' disabled' : ''}${b.password ? ' password reset' : ''}${b.reset2fa ? ' 2-step reset' : ''}`);
+  }
+  res.json({ ok: true });
+});
+app.get('/api/admin/audit', requireOwner, (req, res) => {
+  res.json(db.prepare('SELECT at, actor, action, detail, ip FROM audit_log ORDER BY id DESC LIMIT 300').all());
 });
 
 app.get('/api/admin/stats', requireAdmin, (req, res) => {
@@ -424,8 +563,8 @@ app.post('/api/admin/bookings/:id/confirm-payment', requireAdmin, (req, res) => 
   const b = getBooking(req.params.id);
   if (b.status === 'otp_pending' && !req.body.force) throw bad('Customer has not verified OTP yet');
   if (b.status === 'cancelled') throw bad('Booking is cancelled');
-  if (b.status === 'otp_pending') { db.prepare("UPDATE bookings SET status='payment_pending', otp_verified_at=? WHERE id=?").run(nowIso(), b.id); logEvent(b.id, 'otp', 'Verification done by admin on call'); }
-  const inv = confirmPayment(getBooking(b.id), req.body.method || b.payment_method || 'UPI', req.body.ref ? String(req.body.ref).toUpperCase() : null, 'admin');
+  if (b.status === 'otp_pending') { db.prepare("UPDATE bookings SET status='payment_pending', otp_verified_at=? WHERE id=?").run(nowIso(), b.id); logEvent(b.id, 'otp', 'Verification done on call', who(req)); }
+  const inv = confirmPayment(getBooking(b.id), req.body.method || b.payment_method || 'UPI', req.body.ref ? String(req.body.ref).toUpperCase() : null, req.admin.username);
   res.json({ ok: true, invoiceNo: inv });
 });
 
@@ -433,7 +572,7 @@ app.post('/api/admin/bookings/:id/reject-payment', requireAdmin, (req, res) => {
   const b = getBooking(req.params.id);
   if (b.status !== 'payment_review') throw bad('No payment under review');
   db.prepare("UPDATE bookings SET status='payment_pending', payment_status='unpaid', payment_ref=NULL WHERE id=?").run(b.id);
-  logEvent(b.id, 'payment_rejected', 'Payment not found – customer asked to pay again' + (req.body.reason ? `: ${String(req.body.reason).slice(0, 200)}` : ''));
+  logEvent(b.id, 'payment_rejected', 'Payment not found – customer asked to pay again' + (req.body.reason ? `: ${String(req.body.reason).slice(0, 200)}` : ''), who(req));
   res.json({ ok: true });
 });
 
@@ -449,16 +588,16 @@ app.post('/api/admin/bookings/:id/status', requireAdmin, (req, res) => {
     const busyTrip = db.prepare("SELECT id FROM bookings WHERE vehicle_id = ? AND status = 'on_trip' AND id <> ?").get(v.id, b.id);
     if (busyTrip && !req.body.force) throw bad(`${v.number} is currently on trip ${busyTrip.id}. Complete that trip first.`);
     db.prepare("UPDATE bookings SET status='assigned', vehicle_id=? WHERE id=?").run(v.id, b.id);
-    logEvent(b.id, 'assigned', `Cab ${v.number} assigned, driver ${v.driver_name || '-'} (${v.driver_phone || '-'})`);
+    logEvent(b.id, 'assigned', `Cab ${v.number} assigned, driver ${v.driver_name || '-'} (${v.driver_phone || '-'})`, who(req));
   } else if (status === 'on_trip') {
     db.prepare("UPDATE bookings SET status='on_trip', trip_started_at=? WHERE id=?").run(nowIso(), b.id);
-    logEvent(b.id, 'trip_start', 'Passenger picked up – trip started');
+    logEvent(b.id, 'trip_start', 'Passenger picked up – trip started', who(req));
   } else if (status === 'completed') {
     db.prepare("UPDATE bookings SET status='completed', trip_ended_at=? WHERE id=?").run(nowIso(), b.id);
-    logEvent(b.id, 'trip_end', 'Trip completed – passenger dropped');
+    logEvent(b.id, 'trip_end', 'Trip completed – passenger dropped', who(req));
   } else {
     db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);
-    logEvent(b.id, 'cancelled', 'Cancelled by admin' + (req.body.reason ? `: ${String(req.body.reason).slice(0, 200)}` : ''));
+    logEvent(b.id, 'cancelled', 'Cancelled by office' + (req.body.reason ? `: ${String(req.body.reason).slice(0, 200)}` : ''), who(req));
   }
   res.json(serialize(getBooking(b.id), { admin: true }));
 });
@@ -466,15 +605,21 @@ app.post('/api/admin/bookings/:id/status', requireAdmin, (req, res) => {
 app.post('/api/admin/bookings/:id/verify-id', requireAdmin, (req, res) => {
   const b = getBooking(req.params.id);
   db.prepare('UPDATE bookings SET id_verified = ? WHERE id = ?').run(req.body.verified ? 1 : 0, b.id);
-  logEvent(b.id, 'id', req.body.verified ? `${V.ID_TYPES[b.id_type].label} verified by admin` : 'ID verification removed');
+  logEvent(b.id, 'id', req.body.verified ? `${V.ID_TYPES[b.id_type].label} verified` : 'ID verification removed', who(req));
   res.json({ ok: true });
 });
 
 app.get('/api/admin/bookings/:id/id-doc', requireAdmin, (req, res) => {
   const b = getBooking(req.params.id);
   if (!b.id_doc) throw new HttpError(404, 'No document uploaded');
+  const file = path.join(dataDir, 'uploads', path.basename(b.id_doc));
+  if (!fs.existsSync(file)) throw new HttpError(404, 'Document file is missing on the server');
+  audit(req, 'id_doc_viewed', b.id);
   res.set('Cache-Control', 'no-store');
-  res.sendFile(path.join(dataDir, 'uploads', path.basename(b.id_doc)));
+  if (!file.endsWith('.enc')) return res.sendFile(file); // uploaded before encryption was added
+  const ext = path.basename(file, '.enc').split('.').pop();
+  res.type({ png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp', pdf: 'application/pdf' }[ext] || 'application/octet-stream');
+  res.send(sec.decryptBuf(fs.readFileSync(file)));
 });
 
 app.get('/api/admin/vehicles', requireAdmin, (req, res) => {
@@ -486,20 +631,25 @@ app.get('/api/admin/vehicles', requireAdmin, (req, res) => {
   }));
 });
 
-app.post('/api/admin/vehicles', requireAdmin, (req, res) => {
+app.post('/api/admin/vehicles', requireOwner, (req, res) => {
   const b = req.body || {};
   const number = V.normVehicle(b.number);
   if (!/^[A-Z]{2}\d{1,2}[A-Z]{0,3}\d{4}$/.test(number) && !/^\d{2}BH\d{4}[A-Z]{1,2}$/.test(number)) throw bad('Enter a valid vehicle registration number, e.g. DL1CAB1234');
   if (b.driverPhone && !V.validPhone(b.driverPhone)) throw bad('Invalid driver mobile number');
-  const vals = [b.model || 'Maruti Suzuki Dzire', b.color || null, b.fuel || null, parseInt(b.year, 10) || null, String(b.gpsDeviceId || '').trim() || null, b.driverName || null, b.driverPhone ? V.normPhone(b.driverPhone) : null, b.active === false ? 0 : 1];
+  const ex = db.prepare('SELECT id, gps_device_id FROM vehicles WHERE number = ?').get(number);
+  const deviceId = String(b.gpsDeviceId || '').trim() || null;
+  // The device ID is what authorises GPS position updates on /gps/osmand, so it must be hard to guess
+  // (a 15-digit IMEI or a generated ID). An unchanged existing ID is kept as is.
+  if (deviceId && deviceId !== ex?.gps_device_id && !/^[A-Za-z0-9_-]{12,64}$/.test(deviceId)) throw bad('GPS device ID must be 12–64 letters/digits (use the tracker IMEI or click Generate)');
+  const vals = [b.model || 'Maruti Suzuki Dzire', b.color || null, b.fuel || null, parseInt(b.year, 10) || null, deviceId, b.driverName || null, b.driverPhone ? V.normPhone(b.driverPhone) : null, b.active === false ? 0 : 1];
   try {
-    const ex = db.prepare('SELECT id FROM vehicles WHERE number = ?').get(number);
     if (ex) db.prepare('UPDATE vehicles SET model=?, color=?, fuel=?, year=?, gps_device_id=?, driver_name=?, driver_phone=?, active=? WHERE id=?').run(...vals, ex.id);
     else db.prepare('INSERT INTO vehicles (model, color, fuel, year, gps_device_id, driver_name, driver_phone, active, number) VALUES (?,?,?,?,?,?,?,?,?)').run(...vals, number);
   } catch (e) {
     if (/UNIQUE/.test(e.message)) throw bad('GPS device ID is already linked to another vehicle');
     throw e;
   }
+  audit(req, ex ? 'vehicle_updated' : 'vehicle_added', `${number}${deviceId !== (ex?.gps_device_id ?? null) ? ' (GPS device ID changed)' : ''}`);
   res.json({ ok: true, number });
 });
 
@@ -526,7 +676,7 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
   const status = err.status || (err.type === 'entity.too.large' ? 413 : err instanceof SyntaxError ? 400 : 500);
   if (status === 500) console.error(err);
-  res.status(status).json({ error: status === 500 ? 'Something went wrong. Please try again.' : err.message });
+  res.status(status).json({ error: status === 500 ? 'Something went wrong. Please try again.' : err.message, ...(status !== 500 && err.extra) });
 });
 
 if (require.main === module) {

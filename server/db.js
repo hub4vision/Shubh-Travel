@@ -62,13 +62,32 @@ CREATE TABLE IF NOT EXISTS gps_pings (
 );
 CREATE INDEX IF NOT EXISTS ix_pings_vehicle_ts ON gps_pings(vehicle_id, ts);
 CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS staff (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'staff',     -- staff | manager
+  totp_secret TEXT, totp_pending TEXT, totp_last INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')), last_login_at TEXT
+);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL DEFAULT (datetime('now')),
+  actor TEXT NOT NULL, action TEXT NOT NULL, detail TEXT, ip TEXT
+);
 `);
+// Migration: who performed each booking event (owner / staff username / customer)
+if (!db.prepare("SELECT 1 FROM pragma_table_info('booking_events') WHERE name = 'actor'").get()) db.exec('ALTER TABLE booking_events ADD COLUMN actor TEXT');
 
 // Demo vehicle so tracking works out of the box. Replace with real fleet via Admin → Fleet.
+// In production its GPS device ID is long and random, because the ID is what authorises position updates.
 const count = db.prepare('SELECT COUNT(*) c FROM vehicles').get().c;
 if (!count) {
+  const deviceId = process.env.NODE_ENV === 'production' ? 'dz-' + require('crypto').randomBytes(8).toString('hex') : 'dzire01';
   db.prepare(`INSERT INTO vehicles (number, model, color, fuel, year, seats, gps_device_id, driver_name, driver_phone)
-    VALUES (?,?,?,?,?,?,?,?,?)`).run('DL1CAB1234', 'Maruti Suzuki Dzire', 'Pearl White', 'CNG + Petrol', 2025, 4, 'dzire01', 'Demo Driver', '9876543210');
+    VALUES (?,?,?,?,?,?,?,?,?)`).run('DL1CAB1234', 'Maruti Suzuki Dzire', 'Pearl White', 'CNG + Petrol', 2025, 4, deviceId, 'Demo Driver', '9876543210');
 }
 
 function nextCounter(name) {
