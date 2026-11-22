@@ -588,9 +588,13 @@ app.get('/api/bookings/:id/payment', wrap(async (req, res) => {
   if (b.billing === 'company') throw bad('This trip is billed to your company account – nothing to pay now');
   if (extra && b.extra_status !== 'due') throw bad('No extra charges are due for this booking');
   const amount = extra ? b.extra_total : b.total;
-  const u = new URLSearchParams({ pa: cfg.business.upiId, pn: cfg.business.upiName, am: amount.toFixed(2), cu: 'INR', tn: `Shubh-Travel ${extra ? 'extra charges' : 'booking'} ${b.id}`, tr: extra ? `${b.id}X` : b.id });
+  // The customer can choose which of our UPI accounts to pay into (?to=<key>); the first one is the default
+  const accounts = cfg.business.upiAccounts;
+  const acc = accounts.find((a) => a.key === req.query.to) || accounts[0];
+  const u = new URLSearchParams({ pa: acc.upiId, pn: cfg.business.upiName, am: amount.toFixed(2), cu: 'INR', tn: `Shubh-Travel ${extra ? 'extra charges' : 'booking'} ${b.id}`, tr: extra ? `${b.id}X` : b.id });
   const upiLink = 'upi://pay?' + u.toString().replace(/\+/g, '%20').replace(/%40/g, '@');
-  res.json({ amount, upiId: cfg.business.upiId, payee: cfg.business.upiName, upiLink, qr: await QRCode.toDataURL(upiLink, { margin: 1, width: 280 }), status: extra ? b.extra_status : b.payment_status });
+  res.json({ amount, account: acc.key, accounts: accounts.map(({ key, label, upiId }) => ({ key, label, upiId })), upiId: acc.upiId, payee: cfg.business.upiName,
+    upiLink, qr: await QRCode.toDataURL(upiLink, { margin: 1, width: 280 }), status: extra ? b.extra_status : b.payment_status });
 }));
 
 app.post('/api/bookings/:id/payment', (req, res) => {
@@ -600,9 +604,12 @@ app.post('/api/bookings/:id/payment', (req, res) => {
   if (!/^[A-Z0-9]{10,22}$/.test(ref)) throw bad('Enter the 12-digit UPI transaction ID / UTR shown in your UPI app');
   const dup = db.prepare('SELECT id FROM bookings WHERE payment_ref = ? AND id <> ?').get(ref, b.id);
   if (dup) throw bad('This transaction ID is already used for another booking');
+  // Remember which of our UPI accounts the customer paid into, so the office checks the right bank/app
+  const acc = cfg.business.upiAccounts.find((a) => a.key === req.body.to);
+  const method = acc ? `UPI to ${acc.upiId}` : String(req.body.method || 'UPI').slice(0, 20);
   db.prepare("UPDATE bookings SET status='payment_review', payment_status='submitted', payment_method=?, payment_ref=? WHERE id=?")
-    .run(String(req.body.method || 'UPI').slice(0, 20), ref, b.id);
-  logEvent(b.id, 'payment_submitted', `Customer submitted UPI reference ${ref}`, who(req));
+    .run(method, ref, b.id);
+  logEvent(b.id, 'payment_submitted', `Customer submitted UPI reference ${ref}${acc ? ` (paid to ${acc.upiId})` : ''}`, who(req));
   res.json({ ok: true, status: 'payment_review' });
 });
 

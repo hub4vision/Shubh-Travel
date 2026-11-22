@@ -204,3 +204,13 @@ export function dateTimePicker(host, { value, onChange, minMinutes = 30, maxDays
   render();
   return { get value() { return val; }, get valid() { return ok(val); } };
 }
+
+// ---------- UPI: choose which of our accounts to pay into ----------
+export function upiBlock(p) {
+  const sw = p.accounts?.length > 1 ? `<div class="seg upi-sw mt" role="radiogroup" aria-label="Pay to">${p.accounts.map((a) => `<button type="button" role="radio" aria-checked="${a.key === p.account}" data-upi="${esc(a.key)}" class="${a.key === p.account ? 'on' : ''}">${esc(a.label)}</button>`).join('')}</div>
+    <p class="small muted">Choose where to pay – both are ${esc(state.config.business.name)} accounts.</p>` : '';
+  return `${sw}<img class="qr" src="${p.qr}" alt="UPI QR code for ${inr(p.amount)} to ${esc(p.upiId)}">
+    <p class="small">Scan with any UPI app (GPay, PhonePe, Paytm, BHIM)</p>
+    <a class="btn btn-acc mt" href="${esc(p.upiLink)}">Open UPI app to pay</a>
+    <p class="small muted mt">UPI ID: <b>${esc(p.upiId)}</b> <button type="button" class="linkbtn small" data-copyupi="${esc(p.upiId)}">Copy</button> · Payee: ${esc(p.payee)}</p>`;
+}

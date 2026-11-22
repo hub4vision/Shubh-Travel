@@ -48,13 +48,17 @@ module.exports = {
   business: {
     name: 'Shubh-Travel',
     tagline: 'Safe, GPS-tracked cabs across Delhi NCR',
-    phone: env.BUSINESS_PHONE || '+91-9999999999',
-    whatsapp: env.BUSINESS_WHATSAPP || '919999999999',
+    phone: env.BUSINESS_PHONE || '+91-9599054417',
+    whatsapp: env.BUSINESS_WHATSAPP || '919599054417',
     email: env.BUSINESS_EMAIL || 'bookings@shubhtravel.example',
     address: env.BUSINESS_ADDRESS || 'New Delhi, Delhi NCR, India',
     gstin: env.BUSINESS_GSTIN || '07XXXXX0000X1ZX',
-    upiId: env.UPI_ID || 'paytmqr2810050501011lfpysgv0wte@paytm', // Paytm merchant QR (from the owner's QR code)
     upiName: env.UPI_NAME || 'Shubh-Travel',
+    // UPI accounts customers can pay into (first = shown first). The customer can switch on the payment screen.
+    upiAccounts: [
+      { key: 'shubh', upiId: env.UPI_ID || 'shubhcollection@axi', label: 'shubhcollection' },
+      { key: 'paytm', upiId: env.UPI_ID_2 || 'paytmqr2810050501011lfpysgv0wte@paytm', label: 'Paytm' },
+    ].filter((a) => a.upiId),
     serviceArea: 'Delhi NCR',
   },
 
@@ -110,3 +114,6 @@ module.exports = {
     },
   },
 };
+
+// Main UPI ID (first account) – used where one ID is shown, e.g. company statements
+module.exports.business.upiId = module.exports.business.upiAccounts[0]?.upiId || '';

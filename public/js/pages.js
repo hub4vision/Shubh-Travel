@@ -1,4 +1,4 @@
-import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, fmtD, fmtT, state, statusBadge, custUser, dateTimePicker } from './core.js';
+import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, fmtD, fmtT, state, statusBadge, custUser, dateTimePicker, upiBlock } from './core.js';
 import { prefillTrip } from './booking.js';
 
 const carSvg = `<svg viewBox="0 0 400 170" role="img" aria-label="Sedan illustration" style="width:100%;height:auto">
@@ -250,12 +250,19 @@ async function payDialog(b, admin, extra = false) {
   d.querySelector('[value=x]').onclick = () => d.close();
   d.addEventListener('close', () => d.remove());
   try {
-    const p = await api(`/api/bookings/${b.id}/payment${extra ? '?extra=1' : ''}`, { admin });
-    if (extra) { d.querySelector('.dlg-b').innerHTML = `<img class="qr" src="${p.qr}" alt="UPI QR for extra charges"><a class="btn btn-acc" href="${esc(p.upiLink)}">Open UPI app</a><p class="small muted mt">UPI ID ${esc(p.upiId)} · You can also pay the driver. Our office confirms the payment and sends your supplementary invoice.</p>`; return; }
-    d.querySelector('.dlg-b').innerHTML = `<img class="qr" src="${p.qr}" alt="UPI QR"><a class="btn btn-acc" href="${esc(p.upiLink)}">Open UPI app</a><p class="small muted mt">UPI ID ${esc(p.upiId)}</p>
-      <label class="f mt" style="text-align:left">UPI transaction ID / UTR<input id="dutr" maxlength="22"></label><div class="alert err" id="dErr" hidden></div><button class="btn btn-block mt" id="dok">Submit payment reference</button>`;
+    let p = await api(`/api/bookings/${b.id}/payment${extra ? '?extra=1' : ''}`, { admin });
+    d.querySelector('.dlg-b').innerHTML = `<div id="dUpi">${upiBlock(p)}</div>${extra ? '<p class="small muted mt">You can also pay the driver. Our office confirms the payment and sends your supplementary invoice.</p>'
+      : '<label class="f mt" style="text-align:left">UPI transaction ID / UTR<input id="dutr" maxlength="22"></label><div class="alert err" id="dErr" hidden></div><button class="btn btn-block mt" id="dok">Submit payment reference</button>'}`;
+    d.querySelector('#dUpi').onclick = async (e) => {
+      const c = e.target.closest('[data-copyupi]');
+      if (c) { navigator.clipboard?.writeText(c.dataset.copyupi).then(() => toast('UPI ID copied')); return; }
+      const s = e.target.closest('[data-upi]'); if (!s || s.dataset.upi === p.account) return;
+      try { p = await api(`/api/bookings/${b.id}/payment?to=${encodeURIComponent(s.dataset.upi)}${extra ? '&extra=1' : ''}`, { admin }); d.querySelector('#dUpi').innerHTML = upiBlock(p); }
+      catch (er) { toast(er.message, true); }
+    };
+    if (extra) return;
     d.querySelector('#dok').onclick = async () => {
-      try { await api(`/api/bookings/${b.id}/payment`, { method: 'POST', admin, body: { ref: d.querySelector('#dutr').value } }); d.close(); toast('Submitted'); window.dispatchEvent(new HashChangeEvent('hashchange')); }
+      try { await api(`/api/bookings/${b.id}/payment`, { method: 'POST', admin, body: { ref: d.querySelector('#dutr').value, to: p.account } }); d.close(); toast('Submitted'); window.dispatchEvent(new HashChangeEvent('hashchange')); }
       catch (e) { const x = d.querySelector('#dErr'); x.textContent = e.message; x.hidden = false; }
     };
   } catch (e) { d.querySelector('.dlg-b').innerHTML = `<div class="alert err">${esc(e.message)}</div>`; }

@@ -1,4 +1,4 @@
-import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, state, debounce, custUser, dateTimePicker } from './core.js';
+import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, state, debounce, custUser, dateTimePicker, upiBlock } from './core.js';
 
 const STEPS = ['Trip & Fare', 'Passengers & Luggage', 'Contact & ID', 'Verify OTP', 'Payment'];
 const blank = () => ({
@@ -352,28 +352,31 @@ async function stepPay(el) {
   const b = bk.booking;
   el.innerHTML = '<div class="card center"><span class="spinner"></span> Preparing UPI payment…</div>';
   try {
-    const p = await api(`/api/bookings/${b.id}/payment`, { admin: bk.source === 'phone' });
+    let p = await api(`/api/bookings/${b.id}/payment`, { admin: bk.source === 'phone' });
     const biz = state.config.business;
     el.innerHTML = `<div class="card center">
       <h3>Pay by UPI</h3>
       <div class="amount mt">${inr(p.amount)}</div>
       <p class="small muted">Booking ${esc(b.id)} · ${esc(fmtDT(fromLocalInput(bk.pickupAt)))}</p>
-      <img class="qr" src="${p.qr}" alt="UPI QR code for ${inr(p.amount)} to ${esc(p.upiId)}">
-      <p class="small">Scan with any UPI app (GPay, PhonePe, Paytm, BHIM)</p>
-      <a class="btn btn-acc mt" href="${esc(p.upiLink)}">Open UPI app to pay</a>
-      <p class="small muted mt">UPI ID: <b>${esc(p.upiId)}</b> <button class="linkbtn small" id="cp">Copy</button> · Payee: ${esc(p.payee)}</p>
+      <div id="upiBox">${upiBlock(p)}</div>
       <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
       <label class="f" style="text-align:left">After paying, enter the UPI transaction ID / UTR (12 digits) <input id="utr" inputmode="text" maxlength="22" autocapitalize="characters" placeholder="e.g. 412345678901"></label>
       <div class="alert err" id="pErr" hidden></div>
       <button class="btn btn-block mt" id="paid">I have paid – confirm booking</button>
       <p class="small muted mt">After payment you can also <a href="tel:${esc(biz.phone)}">call ${esc(biz.phone)}</a> or <a href="https://wa.me/${esc(biz.whatsapp)}?text=${encodeURIComponent('Booking ' + b.id + ' – payment done')}" target="_blank" rel="noopener">WhatsApp us</a> to share extra travel information. Your GST invoice is issued as soon as payment is verified.</p>
     </div>`;
-    $('#cp').onclick = () => navigator.clipboard?.writeText(p.upiId).then(() => toast('UPI ID copied'));
+    $('#upiBox').onclick = async (e) => {
+      const c = e.target.closest('[data-copyupi]');
+      if (c) { navigator.clipboard?.writeText(c.dataset.copyupi).then(() => toast('UPI ID copied')); return; }
+      const s = e.target.closest('[data-upi]'); if (!s || s.dataset.upi === p.account) return;
+      try { p = await api(`/api/bookings/${b.id}/payment?to=${encodeURIComponent(s.dataset.upi)}`, { admin: bk.source === 'phone' }); $('#upiBox').innerHTML = upiBlock(p); }
+      catch (er) { toast(er.message, true); }
+    };
     $('#paid').onclick = async (ev) => {
       const err = $('#pErr'); err.hidden = true;
       busy(ev.currentTarget, true, 'Submitting…');
       try {
-        await api(`/api/bookings/${b.id}/payment`, { method: 'POST', admin: bk.source === 'phone', body: { ref: $('#utr').value.trim() } });
+        await api(`/api/bookings/${b.id}/payment`, { method: 'POST', admin: bk.source === 'phone', body: { ref: $('#utr').value.trim(), to: p.account } });
         store.del('draft'); const id = b.id; bk = null;
         toast('Payment submitted – we are verifying it');
         location.hash = `#/booking/${id}`;

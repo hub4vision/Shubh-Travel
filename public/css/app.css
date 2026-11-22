@@ -273,3 +273,4 @@ div.f{display:flex;flex-direction:column;gap:5px;font-size:.82rem;font-weight:60
 @media (max-width:560px){.inv-route{grid-template-columns:1fr}.inv-dist{grid-template-columns:1fr 1fr}.inv-kv{grid-template-columns:1fr}.inv-kv dd{text-align:left;margin-bottom:6px}}
 @media print{.inv-page{break-before:page}.invoice{border:0}}
 .inv-map .leaflet-control-zoom{display:none}
+.upi-sw{flex-wrap:wrap;justify-content:center;max-width:100%}.upi-sw button{white-space:normal}
