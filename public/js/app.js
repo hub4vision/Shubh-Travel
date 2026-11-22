@@ -3,6 +3,7 @@ import { renderLogin, renderAccount } from './account.js';
 import { renderCompany } from './company.js';
 import { renderLive, stopLive } from './live.js';
 import { renderPay } from './pay.js';
+import { initChat } from './chat.js';
 import { renderBook } from './booking.js';
 import { renderHome, renderFleet, renderFares, renderMy, renderBooking, renderInvoice, stopPolling } from './pages.js';
 import { renderAdmin, stopAdminTimers } from './admin.js';
@@ -55,6 +56,7 @@ async function boot() {
   $('#burger').onclick = () => { const o = $('#nav').classList.toggle('open'); $('#burger').setAttribute('aria-expanded', String(o)); };
   window.addEventListener('hashchange', route);
   route();
+  initChat();
 }
 boot();
 

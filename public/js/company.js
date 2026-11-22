@@ -11,7 +11,7 @@ function months() {
 
 function renderInfo(main, reason) {
   const b = state.config.business;
-  main.innerHTML = `<div class="wrap" style="max-width:900px">
+  main.innerHTML = `<div class="wrap">
     <h1 class="sec-title">Corporate car rental</h1>
     <p class="sec-sub">Cars with drivers for your employees and guests, billed to your company every month.</p>
     ${reason ? `<div class="alert info">${reason}</div>` : ''}
@@ -21,6 +21,9 @@ function renderInfo(main, reason) {
       <div class="feature"><div class="ic">🧾</div><h3>GST invoices to your company</h3><p>Every trip invoiced in your company's name with your GSTIN, plus one monthly statement.</p></div>
       <div class="feature"><div class="ic">💳</div><h3>Monthly credit</h3><p>An agreed credit limit; pay the statement by NEFT/UPI once a month.</p></div>
     </div>
+    <div class="card mt car-hero"><figure class="car-photo"><img src="/img/car/dzire-1.jpg" alt="Maruti Suzuki Dzire commercial cab" loading="lazy"><figcaption class="small muted"><a href="#/fleet">Photo credits and more photos</a></figcaption></figure>
+      <div><h3>Commercial Maruti Suzuki Dzire fleet</h3><p class="muted mt">Yellow-plate (commercial) AC sedans with permits, insurance, GPS tracking, dashcam and police-verified drivers. Dedicated monthly cars or pay-per-trip, with a live tracking link for every ride shared with your travel desk.</p>
+      <div class="row mt"><a class="btn btn-ghost" href="#/fares">See rates</a><a class="btn btn-ghost" href="#/fleet">Our car</a></div></div></div>
     <div class="card mt"><h3 class="mb">Open a company account</h3>
       <p class="small">Call <a href="tel:${esc(b.phone)}">${esc(b.phone)}</a>, email <a href="mailto:${esc(b.email)}">${esc(b.email)}</a> or <a href="https://wa.me/${esc(b.whatsapp)}?text=${encodeURIComponent('Hello, we would like a corporate account with Shubh-Travel.')}" target="_blank" rel="noopener">WhatsApp us</a> with your company name, GSTIN, billing address and the travel-desk person's mobile number.</p>
       <p class="small mt">Already added by your company? <a href="#/login?next=/company">Log in</a> or <a href="#/login?mode=register&next=/company">create your account</a> with the same mobile number.</p></div>

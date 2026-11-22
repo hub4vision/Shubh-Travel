@@ -1,15 +1,6 @@
 import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, fmtD, fmtT, state, statusBadge, custUser, dateTimePicker, upiBlock } from './core.js';
 import { prefillTrip } from './booking.js';
 
-const carSvg = `<svg viewBox="0 0 400 170" role="img" aria-label="Sedan illustration" style="width:100%;height:auto">
-  <ellipse cx="200" cy="150" rx="170" ry="10" fill="#0002"/>
-  <path d="M40 118c0-16 8-26 26-30l52-10 40-36c8-6 18-10 30-10h84c14 0 24 4 34 14l30 30 34 6c16 3 26 14 26 30v12c0 8-6 14-14 14H54c-8 0-14-6-14-14z" fill="#f4f4f8" stroke="#3b1fd1" stroke-width="4"/>
-  <path d="M136 80l30-28c6-5 13-8 22-8h40v36z" fill="#9fb6ff"/><path d="M240 44h38c10 0 17 3 24 10l26 26h-88z" fill="#9fb6ff"/>
-  <rect x="50" y="104" width="22" height="10" rx="4" fill="#ffb703"/><rect x="336" y="106" width="20" height="9" rx="4" fill="#c0392b"/>
-  <circle cx="110" cy="140" r="24" fill="#1b1b2f"/><circle cx="110" cy="140" r="10" fill="#ccc"/>
-  <circle cx="300" cy="140" r="24" fill="#1b1b2f"/><circle cx="300" cy="140" r="10" fill="#ccc"/>
-  <text x="200" y="124" text-anchor="middle" font-family="Arial" font-weight="700" font-size="14" fill="#3b1fd1">DZIRE · GPS</text></svg>`;
-
 // Destination photos (free-licence, from Wikimedia Commons) with credits: public/img/routes/credits.json
 let photosP = null;
 const routePhotos = () => (photosP ||= fetch('/img/routes/credits.json').then((r) => r.json()).catch(() => ({})));
@@ -43,7 +34,7 @@ async function openGallery(routeKey) {
   dlg.innerHTML = `<div class="gal-box">
     <div class="gal-head"><div><div class="small muted">Delhi NCR → ${esc(r.to)} · ~${r.km} km · one way</div><b>${esc(r.to)} by Dzire · ${inr(r.price)}</b> <span class="small muted">incl. GST</span></div>
       <div class="row"><a class="btn btn-sm" href="#/book?route=${esc(r.key)}" data-galclose>Book now →</a><button type="button" class="gal-x" data-galclose aria-label="Close">✕</button></div></div>
-    <div class="gal-main"><button type="button" class="gal-arrow l" data-gstep="-1" aria-label="Previous photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><img alt=""><span class="gal-car">🚖 AC Dzire · GPS · Dashcam · 4 seats</span><button type="button" class="gal-arrow r" data-gstep="1" aria-label="Next photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+    <div class="gal-main"><button type="button" class="gal-arrow l" data-gstep="-1" aria-label="Previous photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><img alt=""><span class="gal-car"><img src="/img/car/dzire-1.jpg" alt="">AC Dzire · GPS · Dashcam · 4 seats</span><button type="button" class="gal-arrow r" data-gstep="1" aria-label="Next photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
     <div class="gal-cap"></div>
     <div class="gal-thumbs">${ph.map((p, n) => `<button type="button" data-gi="${n}" aria-label="${esc(p.caption)}"><img src="/img/routes/${esc(p.file)}" alt="" loading="lazy"></button>`).join('')}</div></div>`;
   const show = (n) => {
@@ -79,6 +70,16 @@ export function inclBox(rc) {
       <li>Monument entry fees and personal expenses</li><li>Waiting after ${rc.waitingFreeMin} min: ${inr(rc.waitingPerMin)}/min (${inr(rc.waitingPerMin * 60)}/hr)</li>
       <li>Night charge ${inr(rc.nightCharge)} for pickups ${rc.nightStartHour}:00–0${rc.nightEndHour}:00</li></ul></div></div>`;
 }
+
+
+// Real photos of the Maruti Suzuki Dzire (free-licence, Wikimedia Commons) – credits in public/img/car/credits.json
+let carCreditsP = null;
+export const carCredits = () => (carCreditsP ||= fetch('/img/car/credits.json').then((r) => r.json()).catch(() => []));
+const creditHtml = (c) => c ? `<b>${esc(c.caption)}</b> · Photo: <a href="${esc(c.source)}" target="_blank" rel="noopener">${esc(c.author)}</a>, ${c.licenseUrl ? `<a href="${esc(c.licenseUrl)}" target="_blank" rel="noopener">${esc(c.license)}</a>` : esc(c.license)} · Wikimedia Commons` : '';
+function fillCarCredits() {
+  carCredits().then((cs) => document.querySelectorAll('[data-carcredit]').forEach((el) => { el.innerHTML = creditHtml(cs[+el.dataset.carcredit]); }));
+}
+const carPhoto = (n = 0, extra = '') => `<figure class="car-photo ${extra}"><img src="/img/car/dzire-${n + 1}.jpg" alt="Maruti Suzuki Dzire" loading="lazy"><figcaption class="small muted" data-carcredit="${n}"></figcaption></figure>`;
 
 // ---------- Home ----------
 export function renderHome(main) {
@@ -128,10 +129,11 @@ export function renderHome(main) {
       <li><b>Pay by UPI</b><br><span class="small muted">Get confirmation & invoice</span></li>
       <li><b>Track trip</b><br><span class="small muted">Live map & itinerary</span></li>
     </ol>
-    <div class="card mt2 car-hero"><div class="car-art">${carSvg}</div>
+    <div class="card mt2 car-hero">${carPhoto(0)}
       <div><h2>Maruti Suzuki Dzire</h2><p class="muted mt">Comfortable AC sedan for 4 passengers with ${c.car.luggage.large} large + ${c.car.luggage.small} small bags. City fares from ${inr(c.rateCard.minFare)}.</p>
       <div class="row mt"><a class="btn" href="#/fleet">View car details</a><a class="btn btn-ghost" href="#/fares">Fare chart</a></div></div></div>
   </section>`;
+  fillCarCredits();
   const q = { from: null, to: null };
   placeInput($('#qf'), (p) => (q.from = p));
   placeInput($('#qt'), (p) => (q.to = p));
@@ -150,7 +152,7 @@ export function renderFleet(main) {
   const c = state.config, rc = c.rateCard;
   main.innerHTML = `<div class="wrap">
     <h1 class="sec-title">Our car: ${esc(c.car.name)}</h1><p class="sec-sub">Every cab is GPS-equipped, sanitised, and driven by a police-verified driver.</p>
-    <div class="card car-hero"><div class="car-art">${carSvg}</div>
+    <div class="card car-hero"><div>${carPhoto(0, 'car-main')}<div class="car-thumbs"></div></div>
       <div><div class="spec">
         <div><b>4 + 1</b><span>Passengers + driver</span></div>
         <div><b>${rc.luggage.large} L + ${rc.luggage.small} S</b><span>Free luggage (≈378 L boot)</span></div>
@@ -171,6 +173,18 @@ export function renderFleet(main) {
         <li>Free waiting ${rc.waitingFreeMin} min; then ${inr(rc.waitingPerMin)}/min.</li>
         <li>Pets, smoking and alcohol are not allowed in the cab.</li></ul></div>
     </div></div>`;
+  fillCarCredits();
+  carCredits().then((cs) => {
+    const box = main.querySelector('.car-thumbs'); if (!box) return;
+    box.innerHTML = cs.map((p, n) => `<button type="button" data-carthumb="${n}" class="${n ? '' : 'on'}" title="${esc(p.caption)}" aria-label="${esc(p.caption)}"><img src="/img/car/${esc(p.file)}" alt="" loading="lazy"></button>`).join('');
+    box.onclick = (e) => {
+      const b = e.target.closest('[data-carthumb]'); if (!b) return;
+      const n = +b.dataset.carthumb, fig = main.querySelector('.car-main');
+      fig.querySelector('img').src = '/img/car/' + cs[n].file; fig.querySelector('img').alt = 'Maruti Suzuki Dzire – ' + cs[n].caption;
+      fig.querySelector('[data-carcredit]').dataset.carcredit = n; fillCarCredits();
+      box.querySelectorAll('[data-carthumb]').forEach((x) => x.classList.toggle('on', x === b));
+    };
+  });
 }
 
 // ---------- Fares ----------
