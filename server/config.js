@@ -25,7 +25,7 @@ module.exports = {
 
   business: {
     name: 'Shubh-Travel',
-    tagline: 'Safe, GPS-tracked Dzire cabs across Delhi NCR',
+    tagline: 'Safe, GPS-tracked cabs across Delhi NCR',
     phone: env.BUSINESS_PHONE || '+91-9999999999',
     whatsapp: env.BUSINESS_WHATSAPP || '919999999999',
     email: env.BUSINESS_EMAIL || 'bookings@shubhtravel.example',
