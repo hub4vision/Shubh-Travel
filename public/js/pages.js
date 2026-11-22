@@ -3,7 +3,7 @@ import { prefillTrip } from './booking.js';
 
 // Destination photos (free-licence, from Wikimedia Commons) with credits: public/img/routes/credits.json
 let photosP = null;
-const routePhotos = () => (photosP ||= fetch('/img/routes/credits.json').then((r) => r.json()).catch(() => ({})));
+const routePhotos = () => (photosP ||= fetch('/img/routes/credits.json', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})));
 
 // Popular one-way routes from Delhi NCR (fixed prices incl. GST): photo card → gallery; "Book now" starts a booking
 export function routeCards(rc) {
@@ -74,7 +74,7 @@ export function inclBox(rc) {
 
 // Real photos of the Maruti Suzuki Dzire (free-licence, Wikimedia Commons) – credits in public/img/car/credits.json
 let carCreditsP = null;
-export const carCredits = () => (carCreditsP ||= fetch('/img/car/credits.json').then((r) => r.json()).catch(() => []));
+export const carCredits = () => (carCreditsP ||= fetch('/img/car/credits.json', { cache: 'no-store' }).then((r) => r.json()).catch(() => []));
 const creditHtml = (c) => c ? `<b>${esc(c.caption)}</b> · Photo: <a href="${esc(c.source)}" target="_blank" rel="noopener">${esc(c.author)}</a>, ${c.licenseUrl ? `<a href="${esc(c.licenseUrl)}" target="_blank" rel="noopener">${esc(c.license)}</a>` : esc(c.license)} · Wikimedia Commons${c.edited ? ` · edited: ${esc(c.edited)}` : ''}` : '';
 function fillCarCredits() {
   carCredits().then((cs) => document.querySelectorAll('[data-carcredit]').forEach((el) => { el.innerHTML = creditHtml(cs[+el.dataset.carcredit]); }));
@@ -197,6 +197,9 @@ export function renderFleet(main) {
   carCredits().then((cs) => {
     const box = main.querySelector('.car-thumbs'); if (!box) return;
     box.innerHTML = cs.map((p, n) => `<button type="button" data-carthumb="${n}" class="${n ? '' : 'on'}" title="${esc(p.caption)}" aria-label="${esc(p.caption)}"><img src="/img/car/${esc(p.file)}" alt="" loading="lazy"></button>`).join('');
+    box.querySelectorAll('img').forEach((im) => { im.onerror = () => im.closest('button')?.remove(); });
+    const mainImg = main.querySelector('.car-main img');
+    mainImg.onerror = () => { if (!/dzire-1\.jpg$/.test(mainImg.src)) { mainImg.src = '/img/car/dzire-1.jpg'; main.querySelector('.car-main [data-carcredit]').dataset.carcredit = 0; fillCarCredits(); } };
     box.onclick = (e) => {
       const b = e.target.closest('[data-carthumb]'); if (!b) return;
       const n = +b.dataset.carthumb, fig = main.querySelector('.car-main');
