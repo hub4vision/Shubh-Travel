@@ -34,7 +34,7 @@ async function route() {
       case 'booking': await renderBooking(main, seg[1]); break;
       case 'invoice': await renderInvoice(main, seg[1]); break;
       case 'admin': renderAdmin(main, params); break;
-      default: main.innerHTML = '<div class="wrap center"><h1 class="sec-title">Page not found</h1><p class="muted">The link may be old or mistyped.</p><div class="row mt" style="justify-content:center"><a class="btn" href="#/book">Book a cab</a><a class="btn btn-ghost" href="#/fares">See fares</a><a class="btn btn-ghost" href="#/">Home</a></div></div>';
+      default: main.innerHTML = '<div class="wrap center"><h1 class="sec-title">Page not found</h1><p class="muted">The link may be old or mistyped.</p><div class="row mt" style="justify-content:center"><a class="btn" href="#/book">Book a car</a><a class="btn btn-ghost" href="#/fares">See fares</a><a class="btn btn-ghost" href="#/">Home</a></div></div>';
     }
   } catch (e) {
     console.error(e);

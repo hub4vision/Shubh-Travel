@@ -15,7 +15,7 @@
     { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Book a cab", "url": "/#/book" },
+    { "name": "Book a car", "url": "/#/book" },
     { "name": "My bookings", "url": "/#/my" }
   ]
 }

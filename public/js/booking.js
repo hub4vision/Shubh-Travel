@@ -63,10 +63,33 @@ function draw() {
   mb.onclick = () => $('#stepBody [data-next]')?.click();
 }
 
+// WTi-style result card: the car, what's included, the price and a Book now button
+function drawCarResult() {
+  const box = $('#carResult'); if (!box) return;
+  const q = bk.quote;
+  if (!q) { box.innerHTML = ''; return; }
+  const c = state.config, f = q.fare, rc = c.rateCard;
+  const what = f.tripType === 'rental' ? `${esc(f.packageLabel)} included`
+    : f.airport ? `${f.airport.dir === 'to' ? 'To' : 'From'} ${esc(f.airport.terminalName)} · ${Math.round(f.totalKm)} km`
+      : `${Math.round(f.totalKm)} km included · ~${mins(f.durationMin)}${f.tripType === 'roundtrip' ? ` · round trip, ${f.days} day(s)` : ''}`;
+  box.innerHTML = `<div class="trust-strip"><span>✔ Verified drivers</span><span>🛰️ Live GPS tracking</span><span>🔒 Fixed fare · GST included</span></div>
+    <div class="car-res">
+      <img src="/img/car/dzire-1.jpg" alt="Maruti Suzuki Dzire" loading="lazy">
+      <div class="cr-mid">
+        <div class="cr-name"><b>Dzire</b> <span class="badge">SEDAN</span> <span class="small muted">Maruti Suzuki · or similar</span></div>
+        <div class="cr-chips"><span>👤 ${rc.seats} seater</span><span>❄️ AC</span><span>🧳 ${c.car.luggage.large} large + ${c.car.luggage.small} small bags</span><span class="cr-cng">⛽ CNG / Petrol</span><span>📹 Dashcam</span><span>🛰️ GPS</span></div>
+        <div class="small muted">${what}</div>
+      </div>
+      <div class="cr-price"><strong>${inr(f.total)}</strong><span class="small muted">incl. GST · tolls extra</span><button type="button" class="btn" id="crBook">Book now →</button></div>
+    </div>`;
+  $('#crBook').onclick = () => $('#stepBody [data-next]')?.click();
+}
+
 function drawFare() {
   const fp = $('#farePanel');
   const q = bk.quote;
   $('#mbAmt').textContent = q ? inr(q.fare.total) : '—';
+  drawCarResult();
   if (!q) return;
   const rental = q.fare.tripType === 'rental', air = q.fare.airport;
   fp.innerHTML = `<div class="row between"><h3>Fare details</h3><span class="badge">${rental ? 'Hourly rental' : air ? `✈️ ${air.dir === 'to' ? 'To' : 'From'} airport ${esc(air.terminal)}` : `${q.fare.outstation ? 'Outstation' : 'City'} · ${q.fare.tripType === 'roundtrip' ? 'Round trip' : 'One way'}`}</span></div>
@@ -169,6 +192,7 @@ function stepTrip(el) {
         </div>
       </fieldset>
     </div>
+    <div id="carResult"></div>
     <div class="alert err" id="tripErr" hidden></div>
     <div class="row mt"><button class="btn" data-next>Continue →</button><span class="small muted">${custUser() || bk.source === 'phone' ? 'You will verify your mobile by OTP before payment.' : 'No login needed to see the fare – you will log in or sign up (free) to book.'}</span></div>
   </div>`;

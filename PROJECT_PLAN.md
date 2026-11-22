@@ -62,6 +62,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 23 Nov 2026 | Booking: WTi-style car result card (photo, SEDAN badge, feature chips, price, Book now) + trust strip; menu "Book a Car" |
 | 23 Nov 2026 | All pages (incl. owner dashboard) use the same centred 1160 px column as the header |
 | 23 Nov 2026 | Owner link removed from the public menu; owner panel only by its own address (#/admin, bookmark it) |
 | 23 Nov 2026 | Our Car gallery: only the new white Dzire (front, rear, side – all with Shubh-Travel plates – and dashboard); grey and old-model photos removed |
