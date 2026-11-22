@@ -2,7 +2,7 @@ import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, place
 
 const STEPS = ['Trip & Fare', 'Passengers & Luggage', 'Contact & ID', 'Verify OTP', 'Payment'];
 const blank = () => ({
-  step: 0, from: null, to: null, pickupAt: '', tripType: 'oneway', days: 1, paxCount: 1,
+  step: 0, from: null, to: null, pickupAt: '', tripType: 'oneway', days: 1, paxCount: 1, rentalPackage: '8h80', billing: 'personal', companyId: '',
   luggage: { large: 1, medium: 0, small: 1, weightKg: '', description: '' },
   passengers: [{ name: '', age: '', gender: '' }],
   customer: { name: '', phone: '', email: '', idType: 'aadhaar', idNumber: '' },
@@ -29,6 +29,7 @@ export function renderBook(main, params) {
     return;
   }
   const u = custUser();
+  if (u && bk.source !== 'phone') api('/api/auth/me').then((me) => { store.set('custUser', me); }).catch(() => {});
   if (bk.source !== 'phone' && u) { bk.customer.phone = u.phone; bk.customer.email = u.email; if (!bk.customer.name) bk.customer.name = u.name; }
   if (!bk.pickupAt || new Date(fromLocalInput(bk.pickupAt)) < Date.now() + 30 * 60000) bk.pickupAt = toLocalInput(new Date(Date.now() + 2 * 3600000));
   main.innerHTML = `<div class="wrap">
@@ -66,8 +67,9 @@ function drawFare() {
   const q = bk.quote;
   $('#mbAmt').textContent = q ? inr(q.fare.total) : '—';
   if (!q) return;
-  fp.innerHTML = `<div class="row between"><h3>Fare details</h3><span class="badge">${q.fare.outstation ? 'Outstation' : 'City'} · ${q.fare.tripType === 'roundtrip' ? 'Round trip' : 'One way'}</span></div>
-    <p class="small muted mb">${esc(q.fare.carName)} · ${q.fare.totalKm} km · ~${mins(q.fare.durationMin)}${q.route.source === 'estimate' ? ' (approx.)' : ''}</p>${fareTable(q.fare)}`;
+  const rental = q.fare.tripType === 'rental';
+  fp.innerHTML = `<div class="row between"><h3>Fare details</h3><span class="badge">${rental ? 'Hourly rental' : `${q.fare.outstation ? 'Outstation' : 'City'} · ${q.fare.tripType === 'roundtrip' ? 'Round trip' : 'One way'}`}</span></div>
+    <p class="small muted mb">${esc(q.fare.carName)} · ${rental ? `${esc(q.fare.packageLabel)} with driver` : `${q.fare.totalKm} km · ~${mins(q.fare.durationMin)}${q.route.source === 'estimate' ? ' (approx.)' : ''}`}</p>${fareTable(q.fare)}`;
 }
 
 function drawMap() {
@@ -79,7 +81,8 @@ function drawMap() {
   if (bk.quote?.route?.geometry?.length) layers.r = L.polyline(bk.quote.route.geometry, { color: '#3b1fd1', weight: 5, opacity: 0.8 }).addTo(map);
   fitAll(map, [layers.a, layers.b, layers.r]);
   const ri = $('#routeInfo');
-  ri.innerHTML = bk.quote ? `🛣️ ${bk.quote.route.distanceKm.toFixed(1)} km one way · ⏱️ ~${mins(bk.quote.route.durationMin)} with traffic${bk.quote.route.source === 'estimate' ? ' · <span class="badge warn">approximate – live routing unavailable</span>' : ''}`
+  ri.innerHTML = bk.quote?.fare.tripType === 'rental' ? `🕒 Car + driver for <b>${esc(bk.quote.fare.packageLabel)}</b> from your pickup point · use it anywhere in Delhi NCR`
+    : bk.quote ? `🛣️ ${bk.quote.route.distanceKm.toFixed(1)} km one way · ⏱️ ~${mins(bk.quote.route.durationMin)} with traffic${bk.quote.route.source === 'estimate' ? ' · <span class="badge warn">approximate – live routing unavailable</span>' : ''}`
     : 'Tip: tap “Pick on map” then tap the map to set an exact point.';
 }
 
@@ -87,11 +90,12 @@ let quoteSeq = 0;
 const requote = debounce(async () => {
   bk.quote = null; drawFare();
   const err = $('#tripErr');
-  if (!bk.from || !bk.to || !bk.pickupAt) { drawMap(); return; }
+  const rental = bk.tripType === 'rental';
+  if (!bk.from || (!bk.to && !rental) || !bk.pickupAt) { drawMap(); return; }
   const seq = ++quoteSeq;
   $('#farePanel').innerHTML = '<h3>Fare details</h3><p class="mt"><span class="spinner"></span> Calculating route & fare…</p>';
   try {
-    const q = await api('/api/quote', { method: 'POST', body: { from: bk.from, to: bk.to, pickupAt: fromLocalInput(bk.pickupAt), tripType: bk.tripType, days: bk.days, passengers: bk.paxCount, luggage: bk.luggage } });
+    const q = await api('/api/quote', { method: 'POST', body: { from: bk.from, to: bk.to || undefined, pickupAt: fromLocalInput(bk.pickupAt), tripType: bk.tripType, days: bk.days, rentalPackage: rental ? bk.rentalPackage : undefined, passengers: bk.paxCount, luggage: bk.luggage } });
     if (seq !== quoteSeq) return;
     bk.quote = q; if (err) err.hidden = true;
   } catch (e) {
@@ -118,13 +122,15 @@ function stepTrip(el) {
   const rc = state.config.rateCard;
   el.innerHTML = `<div class="card">
     <div class="row between mb"><h3>Where are you going?</h3>
-      <div class="seg" role="group" aria-label="Trip type"><button type="button" data-tt="oneway" class="${bk.tripType === 'oneway' ? 'on' : ''}">One way</button><button type="button" data-tt="roundtrip" class="${bk.tripType === 'roundtrip' ? 'on' : ''}">Round trip</button></div></div>
+      <div class="seg" role="group" aria-label="Trip type"><button type="button" data-tt="oneway" class="${bk.tripType === 'oneway' ? 'on' : ''}">One way</button><button type="button" data-tt="roundtrip" class="${bk.tripType === 'roundtrip' ? 'on' : ''}">Round trip</button><button type="button" data-tt="rental" class="${bk.tripType === 'rental' ? 'on' : ''}">Hourly rental</button></div></div>
+    ${bk.tripType === 'rental' ? `<div class="pkgs mb" role="radiogroup" aria-label="Rental package">${rc.rentalPackages.map((p) => `<button type="button" role="radio" aria-checked="${bk.rentalPackage === p.key}" data-pkg="${p.key}" class="pkg ${bk.rentalPackage === p.key ? 'on' : ''}"><b>${p.hours} hours</b><span>${p.km} km included</span><strong>${inr(p.price)}</strong><small>+ GST</small></button>`).join('')}</div>
+      <p class="small muted mb">Car + driver at your disposal, for meetings, shopping or city tours. Extra km ${inr(rc.rentalExtraKm)}/km, extra time ${inr(rc.rentalExtraHour)} per started hour (${rc.rentalGraceMin} min grace), billed after the trip. For outstation trips choose <b>Round trip</b>.</p>` : ''}
     <div class="grid">
       <label class="f">Pickup location <span class="hint">Delhi NCR only</span>
         <div class="ac"><input id="from" autocomplete="off" placeholder="e.g. IGI Airport T3, Noida Sector 18" value="${esc(bk.from?.name || '')}"></div>
         <span class="inline-actions"><button type="button" id="gps">◎ Use my location</button><button type="button" data-pick="from">📌 Pick on map</button></span></label>
-      <label class="f">Drop location
-        <div class="ac"><input id="to" autocomplete="off" placeholder="e.g. Gurugram Cyber City" value="${esc(bk.to?.name || '')}"></div>
+      <label class="f">${bk.tripType === 'rental' ? 'Final drop point <span class="hint">optional – leave empty if you return to the pickup point</span>' : 'Drop location'}
+        <div class="ac"><input id="to" autocomplete="off" placeholder="${bk.tripType === 'rental' ? 'e.g. back to pickup, or another NCR address' : 'e.g. Gurugram Cyber City'}" value="${esc(bk.to?.name || '')}"></div>
         <span class="inline-actions"><button type="button" data-pick="to">📌 Pick on map</button><button type="button" id="swap">⇅ Swap</button></span></label>
       <div class="f"><span>Pickup date & time (IST)</span><div id="when"></div></div>
       <div class="grid g2" ${bk.tripType === 'roundtrip' ? '' : 'hidden'}>
@@ -149,6 +155,8 @@ function stepTrip(el) {
   placeInput($('#from'), (p) => { bk.from = p; saveDraft(); requote(); });
   placeInput($('#to'), (p) => { bk.to = p; saveDraft(); requote(); });
   $$('[data-tt]', el).forEach((b) => b.onclick = () => { bk.tripType = b.dataset.tt; saveDraft(); stepTrip(el); requote(); });
+  $$('[data-pkg]', el).forEach((b) => b.onclick = () => { bk.rentalPackage = b.dataset.pkg; saveDraft(); stepTrip(el); requote(); });
+  $('#to').addEventListener('input', (e) => { if (!e.target.value.trim() && bk.to) { bk.to = null; saveDraft(); requote(); } });
   const when = dateTimePicker($('#when'), { value: bk.pickupAt, label: 'Pickup date & time', onChange: (v) => { bk.pickupAt = v; saveDraft(); requote(); } });
   if (when.value !== bk.pickupAt) { bk.pickupAt = when.value; saveDraft(); }
   $('#swap').onclick = () => { [bk.from, bk.to] = [bk.to, bk.from]; saveDraft(); stepTrip(el); requote(); };
@@ -180,7 +188,7 @@ function stepTrip(el) {
     const err = $('#tripErr');
     const fail = (m) => { err.textContent = m; err.hidden = false; };
     if (!bk.from) return fail('Choose a pickup location from the suggestions or the map.');
-    if (!bk.to) return fail('Choose a drop location from the suggestions or the map.');
+    if (!bk.to && bk.tripType !== 'rental') return fail('Choose a drop location from the suggestions or the map.');
     if (!bk.quote) return fail('Fare is still being calculated or the trip is not valid – please check the details above.');
     while (bk.passengers.length < bk.paxCount) bk.passengers.push({ name: '', age: '', gender: '' });
     bk.passengers.length = bk.paxCount;
@@ -224,6 +232,7 @@ function stepPax(el) {
 function stepContact(el) {
   const c = bk.customer;
   const lockContact = bk.source !== 'phone' && !!custUser();
+  setTimeout(() => drawBilling(), 0);
   const types = state.config.idTypes;
   el.innerHTML = `<div class="card"><h3>Contact & identity</h3><p class="small muted mb">Mobile, email and one government photo ID are required for every booking (passenger safety rule).</p>
     <div class="grid g2">
@@ -236,6 +245,7 @@ function stepContact(el) {
     </div>
     <label class="f mt">Notes for driver (optional)<textarea id="nt" maxlength="500" placeholder="Flight no., landmark, child seat request…">${esc(bk.notes)}</textarea></label>
     <label class="row small mt" style="align-items:flex-start;gap:8px"><input type="checkbox" id="agree" style="width:auto;min-height:auto;margin-top:3px"> <span>I confirm the details are correct and agree that Shubh-Travel may store my ID & trip details for passenger safety and invoicing. ID numbers are stored encrypted.</span></label>
+    <div id="billBox"></div>
     <div class="alert err" id="cErr" hidden></div>
     <div class="row mt"><button class="btn btn-ghost" id="back">← Back</button><button class="btn" data-next>Send OTP & Book</button></div></div>`;
   const bind = (id, fn) => { $(id).oninput = (e) => { fn(e.target.value); saveDraft(); }; };
@@ -243,7 +253,7 @@ function stepContact(el) {
   const checkId = debounce(async () => {
     const h = $('#ih'); if (!c.idNumber.trim()) { h.className = 'hint'; h.textContent = types[c.idType].hint; return; }
     const r = await api('/api/validate-id', { method: 'POST', body: { type: c.idType, number: c.idNumber } }).catch(() => null);
-    if (!r) return;
+    if (!r || !document.body.contains(h)) return; // user already moved to another step
     h.className = 'hint ' + (r.ok ? 'ok' : 'err');
     h.textContent = r.ok ? `✓ Valid format (${r.masked})` : `⚠ ${r.error} – you can still continue; we'll verify manually`;
   }, 400);
@@ -270,10 +280,32 @@ function stepContact(el) {
       const r = await api('/api/bookings', { method: 'POST', admin: bk.source === 'phone', body: {
         from: bk.from, to: bk.to, pickupAt: fromLocalInput(bk.pickupAt), tripType: bk.tripType, days: bk.days,
         luggage: bk.luggage, passengers: bk.passengers, customer: c, notes: bk.notes, idDoc, source: bk.source,
+        rentalPackage: bk.tripType === 'rental' ? bk.rentalPackage : undefined, billing: bk.billing, companyId: bk.companyId || undefined,
       } });
       bk.booking = r;
       setStep(3);
     } catch (e) { fail(e.message); busy(ev.currentTarget, false); }
+  };
+}
+
+// Bill to: personal (UPI) or the employee's company account (monthly invoice). Office phone bookings can pick any company.
+async function drawBilling() {
+  const box = $('#billBox'); if (!box) return;
+  let opts = [];
+  if (bk.source === 'phone') {
+    const cos = await api('/api/admin/companies', { admin: true }).catch(() => []);
+    opts = cos.filter((c) => c.active).map((c) => ({ id: String(c.id), name: c.name }));
+  } else if (custUser()?.company) opts = [{ id: '', name: custUser().company.name }];
+  if (!opts.length) { bk.billing = 'personal'; bk.companyId = ''; box.innerHTML = ''; return; }
+  const cur = bk.billing === 'company' ? (bk.companyId || '') : null;
+  box.innerHTML = `<fieldset class="pax mt"><legend class="small muted" style="padding:0 6px">Bill to</legend><div class="grid">
+    <label class="row small" style="gap:8px"><input type="radio" name="bill" value="personal" ${cur === null ? 'checked' : ''} style="width:auto;min-height:auto"> ${bk.source === 'phone' ? 'Customer pays (UPI / cash)' : 'Me – pay now by UPI'}</label>
+    ${opts.map((o) => `<label class="row small" style="gap:8px"><input type="radio" name="bill" value="co:${esc(o.id)}" ${cur === o.id ? 'checked' : ''} style="width:auto;min-height:auto"> 🏢 <b>${esc(o.name)}</b> – company account, monthly GST invoice (no payment now)</label>`).join('')}
+  </div></fieldset>`;
+  box.onchange = (e) => {
+    const v = e.target.value || '';
+    if (v === 'personal') { bk.billing = 'personal'; bk.companyId = ''; } else { bk.billing = 'company'; bk.companyId = v.slice(3); }
+    saveDraft();
   };
 }
 
@@ -305,7 +337,11 @@ function stepOtp(el) {
     const err = $('#oErr'); err.hidden = true;
     if (otp.value.length !== 6) { err.textContent = 'Enter the 6-digit OTP'; err.hidden = false; return; }
     busy(ev.currentTarget, true, 'Verifying…');
-    try { await api(`/api/bookings/${b.id}/otp/verify`, { method: 'POST', admin: bk.source === 'phone', body: { code: otp.value } }); clearTimeout(rs._t); toast('Verified ✓'); setStep(4); }
+    try {
+      const v = await api(`/api/bookings/${b.id}/otp/verify`, { method: 'POST', admin: bk.source === 'phone', body: { code: otp.value } }); clearTimeout(rs._t);
+      if (v.billing === 'company') { store.del('draft'); bk = null; toast('Verified ✓ – booking confirmed and billed to your company'); location.hash = `#/booking/${b.id}`; return; }
+      toast('Verified ✓'); setStep(4);
+    }
     catch (e) { err.textContent = e.message; err.hidden = false; busy(ev.currentTarget, false); }
   };
 }

@@ -20,12 +20,13 @@ export function renderAdmin(main, params) {
       <button data-t="bookings" class="${tab === 'bookings' ? 'on' : ''}">Bookings</button>
       <button data-t="track" class="${tab === 'track' ? 'on' : ''}">Track by car number</button>
       <button data-t="fleet" class="${tab === 'fleet' ? 'on' : ''}">Fleet & GPS</button>
+      <button data-t="companies" class="${tab === 'companies' ? 'on' : ''}">Companies (B2B)</button>
       <button data-t="security" class="${tab === 'security' ? 'on' : ''}">${isOwner() ? 'Staff & security' : 'My account'}</button>
     </div><div id="tabBody"></div></div>`;
   $('#logout').onclick = () => { store.del('adminToken'); store.del('adminUser'); renderAdmin(main, params); };
   $$('[data-t]').forEach((b) => b.onclick = () => { location.hash = `#/admin?tab=${b.dataset.t}`; });
   loadStats();
-  ({ bookings: tabBookings, track: tabTrack, fleet: tabFleet, security: tabSecurity }[tab] || tabBookings)($('#tabBody'), params);
+  ({ bookings: tabBookings, track: tabTrack, fleet: tabFleet, companies: tabCompanies, security: tabSecurity }[tab] || tabBookings)($('#tabBody'), params);
 }
 
 function handleAuth(e, main) {
@@ -89,6 +90,20 @@ async function tabBookings(el) {
       }
       else if (act === 'reject') { const reason = prompt('Reason (shown in timeline)', 'Payment not received'); if (reason === null) return; await api(`/api/admin/bookings/${id}/reject-payment`, { method: 'POST', admin: true, body: { reason } }); toast('Payment rejected'); }
       else if (act === 'assign') { const v = $(`#veh-${id}`).value; if (!v) return toast('Select a vehicle', true); await api(`/api/admin/bookings/${id}/status`, { method: 'POST', admin: true, body: { status: 'assigned', vehicleNumber: v } }); toast('Cab assigned'); }
+      else if (act === 'completed' && b.dataset.rental) {
+        const km = prompt('Rental finished. Total km driven (leave empty to use the GPS distance):', '');
+        if (km === null) return;
+        const hrs = prompt('Hours used (leave empty to use start → now):', '');
+        if (hrs === null) return;
+        const r = await api(`/api/admin/bookings/${id}/status`, { method: 'POST', admin: true, body: { status: 'completed', actualKm: km.trim(), actualHours: hrs.trim() } });
+        const ex = r.rental?.extras;
+        toast(ex?.total ? `Completed – extra charges ${inr(ex.total)} ${ex.status === 'billed' ? 'billed to company' : 'due from customer'}` : 'Completed – no extra charges');
+      }
+      else if (act === 'extrapaid') {
+        const method = prompt('Extra charges received by (UPI / Cash)?', 'UPI'); if (!method) return;
+        const ref = prompt('UPI reference (optional)', '') || undefined;
+        const r = await api(`/api/admin/bookings/${id}/extra-paid`, { method: 'POST', admin: true, body: { method, ref } }); toast(`Extras paid · Invoice ${r.invoiceNo}`);
+      }
       else if (['on_trip', 'completed', 'cancelled'].includes(act)) {
         if (act === 'cancelled' && !confirm('Cancel booking ' + id + '?')) return;
         await api(`/api/admin/bookings/${id}/status`, { method: 'POST', admin: true, body: { status: act } }); toast('Updated');
@@ -110,21 +125,22 @@ async function tabBookings(el) {
 }
 
 function row(b) {
-  const act = (a, label, cls = 'btn-ghost') => `<button class="btn btn-sm ${cls}" data-act="${a}" data-id="${esc(b.id)}">${label}</button>`;
+  const act = (a, label, cls = 'btn-ghost') => `<button class="btn btn-sm ${cls}" data-act="${a}" data-id="${esc(b.id)}"${b.rental ? ' data-rental="1"' : ''}>${label}</button>`;
   const acts = [];
   if (b.status === 'payment_review') acts.push(act('pay', '✓ Payment received', 'btn-ok'), act('reject', 'Not received'));
   if (['otp_pending', 'payment_pending'].includes(b.status)) acts.push(act('payoff', 'Mark paid (cash/call)'));
   if (['confirmed', 'assigned'].includes(b.status)) acts.push(`<select id="veh-${esc(b.id)}" style="min-height:36px;padding:6px;font-size:.85rem"><option value="">Select cab…</option>${vehiclesCache.filter((v) => v.active).map((v) => `<option ${b.vehicle?.number === v.number ? 'selected' : ''}>${esc(v.number)}</option>`).join('')}</select>`, act('assign', b.status === 'assigned' ? 'Reassign' : 'Assign'));
   if (b.status === 'assigned') acts.push(act('on_trip', '▶ Start trip', ''));
-  if (b.status === 'on_trip') acts.push(act('completed', '■ Complete trip', 'btn-ok'));
+  if (b.status === 'on_trip') acts.push(act('completed', b.rental ? '■ End rental (km/hours)' : '■ Complete trip', 'btn-ok'));
+  if (b.rental?.extras?.status === 'due') acts.push(act('extrapaid', `✓ Extras ${inr(b.rental.extras.total)} received`, 'btn-ok'));
   if (!b.customer.idVerified) acts.push(act('idok', 'Mark ID verified'));
   if (b.customer.hasIdDoc) acts.push(act('iddoc', 'View ID doc'));
   if (!['on_trip', 'completed', 'cancelled'].includes(b.status)) acts.push(act('cancelled', 'Cancel'));
-  return `<tr><td><a href="#/booking/${esc(b.id)}"><b>${esc(b.id)}</b></a><br><span class="small muted">${b.source === 'phone' ? '📞 phone' : '🌐 web'}</span></td>
+  return `<tr><td><a href="#/booking/${esc(b.id)}"><b>${esc(b.id)}</b></a><br><span class="small muted">${b.source === 'phone' ? '📞 phone' : '🌐 web'}</span>${b.rental ? `<br><span class="badge">⏱️ ${esc(b.rental.label)}</span>` : ''}${b.company ? `<br><span class="badge">🏢 ${esc(b.company.name)}</span>` : ''}</td>
     <td>${esc(fmtDT(b.pickupAt))}</td>
     <td class="small">${esc(b.pickup.name)}<br>→ ${esc(b.drop.name)}<br><span class="muted">${b.distanceKm} km · ${b.passengers.length} pax · ${b.luggage.large + b.luggage.medium + b.luggage.small} bags</span></td>
     <td class="small">${esc(b.customer.name)}<br><a href="tel:+91${esc(b.customer.phone)}">${esc(b.customer.phone)}</a><br>${esc(b.customer.email)}<br>${esc(b.customer.idLabel)}: ${esc(b.idNumber || b.customer.idMasked)} ${b.customer.idVerified ? '✅' : b.customer.idFormatValid ? '☑️' : '⚠️'}</td>
-    <td class="small"><b>${inr(b.total)}</b><br>${esc(b.payment.status)}${b.payment.ref ? `<br>Ref ${esc(b.payment.ref)}` : ''}${b.invoiceNo ? `<br><a href="#/invoice/${esc(b.id)}">${esc(b.invoiceNo)}</a>` : ''}</td>
+    <td class="small"><b>${inr(b.total)}</b><br>${esc(b.payment.status)}${b.payment.ref ? `<br>Ref ${esc(b.payment.ref)}` : ''}${b.rental?.extras?.total ? `<br>Extras ${inr(b.rental.extras.total)} (${esc(b.rental.extras.status)})` : ''}${b.invoiceNo ? `<br><a href="#/invoice/${esc(b.id)}">${esc(b.invoiceNo)}</a>` : ''}</td>
     <td>${statusBadge(b.status, b.statusLabel)}${b.vehicle ? `<br><span class="small">${esc(b.vehicle.number)}</span>` : ''}</td>
     <td><div class="row" style="gap:6px">${acts.join('')}</div></td></tr>`;
 }
@@ -312,4 +328,86 @@ async function tabSecurity(el) {
     catch (er) { handleAuth(er); }
   };
   load();
+}
+
+
+// ---------- B2B companies ----------
+async function tabCompanies(el, params) {
+  const cid = params.get('co');
+  if (cid) return companyDetail(el, cid, params.get('month'));
+  el.innerHTML = `<div class="grid g2">
+    <div class="card tbl-wrap"><h3 class="mb">Company accounts</h3><table class="tbl" style="min-width:520px"><thead><tr><th>Company</th><th>Employees</th><th>Unpaid</th><th>Credit limit</th><th></th></tr></thead><tbody id="crows"><tr><td colspan="5"><span class="spinner"></span></td></tr></tbody></table></div>
+    ${isOwner() ? `<form class="card" id="cf"><h3 class="mb">Add / edit company</h3><input type="hidden" name="id">
+      <label class="f">Company name *<input name="name" required></label>
+      <div class="grid g2"><label class="f">GSTIN<input name="gstin" maxlength="15" placeholder="07ABCDE1234F1Z5" autocapitalize="characters"></label><label class="f">State<input name="state" placeholder="Delhi"></label></div>
+      <label class="f">Billing address<input name="address"></label>
+      <div class="grid g2"><label class="f">Accounts email<input name="email" type="email"></label><label class="f">Phone<input name="phone" type="tel"></label></div>
+      <label class="f">Credit limit (₹, 0 = no limit)<input name="creditLimit" type="number" min="0" step="1000" value="50000"></label>
+      <div class="grid g2"><label class="f">Travel-desk name<input name="adminName"></label><label class="f">Travel-desk mobile<input name="adminPhone" type="tel" placeholder="adds/updates the company admin"></label></div>
+      <label class="row small mt" style="gap:8px"><input type="checkbox" name="active" checked style="width:auto;min-height:auto"> Active</label>
+      <button class="btn mt">Save company</button></form>` : '<div class="card"><p class="small muted">Only the owner can add or edit companies.</p></div>'}</div>`;
+  const load = async () => {
+    try {
+      const cs = await api('/api/admin/companies', { admin: true });
+      $('#crows').innerHTML = cs.length ? cs.map((c) => `<tr><td><b>${esc(c.name)}</b>${c.active ? '' : ' <span class="badge err">inactive</span>'}<br><span class="small muted">${esc(c.gstin || 'No GSTIN')}</span></td><td>${c.members}</td><td>${inr(c.unpaid)}</td><td>${c.creditLimit ? inr(c.creditLimit) : 'No limit'}</td>
+        <td><a class="btn btn-sm btn-ghost" href="#/admin?tab=companies&co=${c.id}">Open</a> ${isOwner() ? `<button class="btn btn-sm btn-ghost" data-edit='${esc(JSON.stringify(c))}'>Edit</button>` : ''}</td></tr>`).join('')
+        : '<tr><td colspan="5" class="muted">No company accounts yet. Add the first one with the form.</td></tr>';
+    } catch (e) { handleAuth(e); }
+  };
+  if (isOwner()) {
+    $('#crows').onclick = (e) => {
+      const b = e.target.closest('[data-edit]'); if (!b) return;
+      const c = JSON.parse(b.dataset.edit), f = $('#cf');
+      for (const k of ['id', 'name', 'gstin', 'state', 'address', 'email', 'phone', 'creditLimit']) f[k].value = c[k] ?? '';
+      f.active.checked = c.active; f.adminName.value = ''; f.adminPhone.value = ''; f.scrollIntoView({ behavior: 'smooth' });
+    };
+    $('#cf').onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target, body = Object.fromEntries(new FormData(f)); body.active = f.active.checked;
+      const btn = $('button', f); busy(btn, true);
+      try { await api('/api/admin/companies', { method: 'POST', admin: true, body }); toast('Company saved'); f.reset(); f.id.value = ''; load(); }
+      catch (er) { handleAuth(er); } finally { busy(btn, false); }
+    };
+  }
+  load();
+}
+
+async function companyDetail(el, cid, month) {
+  el.innerHTML = '<span class="spinner"></span>';
+  let c;
+  try { c = await api(`/api/admin/companies/${cid}${month ? `?month=${month}` : ''}`, { admin: true }); }
+  catch (e) { return handleAuth(e); }
+  const st = c.statement;
+  const now = new Date(Date.now() + 330 * 60000);
+  const ms = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1)).toISOString().slice(0, 7));
+  el.innerHTML = `<p><a href="#/admin?tab=companies">← All companies</a></p>
+    <div class="row between"><div><h2>🏢 ${esc(c.name)}</h2><p class="small muted">${esc(c.gstin || 'No GSTIN')} · ${esc(c.address || '')} · ${esc(c.email || '')} · Unpaid ${inr(c.unpaid)}${c.creditLimit ? ` of ${inr(c.creditLimit)} limit` : ''}</p></div></div>
+    <div class="grid g2 mt">
+      <div class="card"><div class="row between mb"><h3>Statement</h3><select id="cmon">${ms.map((m) => `<option ${m === st.month ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Invoice</th><th>Employee</th><th>Trip</th><th class="r">Amount</th></tr></thead><tbody>
+        ${st.lines.length ? st.lines.map((l) => `<tr><td><a href="#/invoice/${esc(l.bookingId)}">${esc(l.invoiceNo)}</a><br><span class="small muted">${esc(fmtDT(l.invoiceAt))}</span></td><td>${esc(l.employee)}</td><td class="small">${esc(l.kind)}: ${esc(l.route)}</td><td class="r">${inr(l.amount)}</td></tr>`).join('') : '<tr><td colspan="4" class="muted">No billed trips in this month.</td></tr>'}
+        ${st.lines.length ? `<tr><td colspan="3"><b>Total</b></td><td class="r"><b>${inr(st.total)}</b></td></tr>` : ''}</tbody></table></div>
+        <p class="mt">${st.paidAt ? `<span class="badge ok">Paid ${esc(fmtDT(st.paidAt))}${st.paidRef ? ' · ' + esc(st.paidRef) : ''}</span>` : st.total && isOwner() ? '<button class="btn btn-sm btn-ok" id="stPaid">✓ Mark this month paid</button>' : ''}</p></div>
+      <div class="card tbl-wrap"><h3 class="mb">Employees</h3><table class="tbl" style="min-width:380px"><thead><tr><th>Name</th><th>Mobile</th><th>Role</th><th></th></tr></thead><tbody id="mrows">
+        ${c.membersList.map((m) => `<tr><td>${esc(m.name || '-')}<br><span class="small muted">${m.registered ? 'signed up' : 'not signed up yet'}</span></td><td>${esc(m.phone)}</td><td>${m.role === 'admin' ? 'Travel desk' : 'Employee'}</td><td>${isOwner() ? `<button class="btn btn-sm btn-ghost" data-rm="${m.id}">Remove</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No employees yet.</td></tr>'}</tbody></table>
+        ${isOwner() ? `<form class="row mt" id="am" style="gap:6px"><input name="name" placeholder="Name" style="flex:1;min-width:120px" required><input name="phone" type="tel" placeholder="Mobile" style="flex:1;min-width:120px" required>
+          <select name="role" style="max-width:150px"><option value="booker">Employee</option><option value="admin">Travel desk</option></select><button class="btn btn-sm">Add</button></form>` : ''}</div>
+    </div>`;
+  $('#cmon').onchange = (e) => { location.hash = `#/admin?tab=companies&co=${cid}&month=${e.target.value}`; };
+  $('#stPaid')?.addEventListener('click', async () => {
+    const ref = prompt(`Payment reference for ${c.name} – ${st.month} (${inr(st.total)}), e.g. NEFT/UTR number:`, '');
+    if (ref === null) return;
+    try { await api(`/api/admin/companies/${cid}/statement-paid`, { method: 'POST', admin: true, body: { month: st.month, ref } }); toast('Statement marked paid'); companyDetail(el, cid, st.month); }
+    catch (er) { handleAuth(er); }
+  });
+  $('#am')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try { await api(`/api/admin/companies/${cid}/members`, { method: 'POST', admin: true, body: Object.fromEntries(new FormData(e.target)) }); toast('Employee added'); companyDetail(el, cid, st.month); }
+    catch (er) { handleAuth(er); }
+  });
+  $('#mrows').onclick = async (e) => {
+    const b = e.target.closest('[data-rm]'); if (!b || !confirm('Remove this employee from the company?')) return;
+    try { await api(`/api/admin/companies/${cid}/members/${b.dataset.rm}`, { method: 'DELETE', admin: true }); toast('Removed'); companyDetail(el, cid, st.month); }
+    catch (er) { handleAuth(er); }
+  };
 }

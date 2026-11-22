@@ -73,6 +73,16 @@ module.exports = {
       gstPct: 5,              // GST on passenger transport by cab (no ITC)
       seats: 4,
       luggage: { large: 2, small: 2 },
+      // Car + driver on rent by time (local, within Delhi NCR). Extra km / extra hours are billed after the trip.
+      rentalPackages: [
+        { key: '4h40', label: '4 hours / 40 km', hours: 4, km: 40, price: 1100 },
+        { key: '8h80', label: '8 hours / 80 km', hours: 8, km: 80, price: 1900 },
+        { key: '12h120', label: '12 hours / 120 km', hours: 12, km: 120, price: 2700 },
+      ],
+      rentalExtraKm: 13,          // per km beyond the package km
+      rentalExtraHour: 150,       // per started hour beyond the package hours (15 min grace)
+      rentalGraceMin: 15,
+      rentalNightAllowance: 250,  // driver night allowance if any part of the rental falls in 22:00–06:00
     },
   },
 };

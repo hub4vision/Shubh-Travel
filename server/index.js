@@ -5,7 +5,7 @@ const express = require('express');
 const QRCode = require('qrcode');
 const cfg = require('./config');
 const { db, dataDir, nextCounter, tx } = require('./db');
-const { calculateFare } = require('./fare');
+const { calculateFare, rentalExtras } = require('./fare');
 const geo = require('./geo');
 const V = require('./validate');
 const sec = require('./security');
@@ -58,7 +58,10 @@ const STATUS_LABELS = {
   confirmed: 'Confirmed', assigned: 'Cab & driver assigned', on_trip: 'Trip in progress', completed: 'Trip completed', cancelled: 'Cancelled',
 };
 
-function placeOfSupply(b) {
+// GST place of supply for passenger transport: a GST-registered company → the company's state (GSTIN state code);
+// an individual → where the passenger boards. (CA to confirm.)
+function placeOfSupply(b, company) {
+  if (company?.gstin && /^\d{2}/.test(company.gstin) && /^\d{2}/.test(cfg.business.gstin)) return company.gstin.slice(0, 2) === cfg.business.gstin.slice(0, 2) ? 'intra' : 'inter';
   const outsideDelhi = /noida|ghaziabad|gurugram|gurgaon|faridabad|manesar|sonipat|meerut|indirapuram|ballabgarh|jewar|agra|jaipur|haridwar|rishikesh|mathura|chandigarh/i;
   return outsideDelhi.test(b.pickup_name) ? 'inter' : 'intra';
 }
@@ -85,6 +88,13 @@ function serialize(b, { admin = false } = {}) {
     vehicle: v ? { number: v.number, model: v.model, color: v.color, driverName: v.driver_name, driverPhone: v.driver_phone } : null,
     tripStartedAt: b.trip_started_at, tripEndedAt: b.trip_ended_at,
     invoiceNo: b.invoice_no, invoiceAt: b.invoice_at,
+    rental: b.trip_type === 'rental' ? {
+      package: b.rental_package, label: J(b.fare_json, {}).packageLabel, km: J(b.fare_json, {}).packageKm, hours: J(b.fare_json, {}).packageHours,
+      actualKm: b.actual_km, actualHours: b.actual_hours,
+      extras: b.extra_json ? { ...J(b.extra_json, {}), status: b.extra_status, invoiceNo: b.extra_invoice_no, invoiceAt: b.extra_invoice_at } : null,
+    } : null,
+    billing: b.billing || 'personal',
+    company: b.company_id ? (({ name, gstin }) => ({ name, gstin }))(db.prepare('SELECT name, gstin FROM companies WHERE id = ?').get(b.company_id) || {}) : null,
     events: db.prepare('SELECT at, type, message, actor FROM booking_events WHERE booking_id = ? ORDER BY id').all(b.id).map((e) => (admin ? e : { at: e.at, type: e.type, message: e.message })),
   };
   if (admin) out.idNumber = (() => { try { return sec.decrypt(b.id_number_enc); } catch { return null; } })();
@@ -120,8 +130,11 @@ function authBooking(req) {
   if (isAdmin(req)) return b;
   const c = customerOf(req);
   if (!c) throw new HttpError(401, 'Please log in to view this booking');
-  if (b.customer_id !== c.id && b.phone_hash !== c.phone_hash) throw new HttpError(403, 'This booking belongs to another account');
-  return b;
+  if (b.customer_id === c.id || b.phone_hash === c.phone_hash) return b;
+  // A company's admin (travel desk) can see every booking billed to the company
+  const m = b.company_id && membershipOf(c);
+  if (m && m.role === 'admin' && m.company_id === b.company_id) return b;
+  throw new HttpError(403, 'This booking belongs to another account');
 }
 
 // ---------- customer accounts ----------
@@ -138,8 +151,21 @@ function customerOf(req) {
   if (c && c.verified && sec.safeEqual(sig, signCust(exp, c))) req.customer = c;
   return req.customer;
 }
-const publicCustomer = (c) => ({ id: c.id, name: decPII(c.name_enc), phone: decPII(c.phone_enc), email: decPII(c.email_enc) });
 const requireCustomer = (req, res, next) => (customerOf(req) ? next() : next(new HttpError(401, 'Please log in first')));
+
+// ---------- B2B: company accounts ----------
+// An employee belongs to a company when their verified mobile is on the company's member list.
+const membershipOf = (c) => c && db.prepare(`SELECT m.id, m.company_id, m.role, co.name AS company_name, co.gstin, co.credit_limit
+  FROM company_members m JOIN companies co ON co.id = m.company_id WHERE m.phone_hash = ? AND co.active = 1`).get(c.phone_hash);
+const istMonth = (col) => `strftime('%Y-%m', ${col}, '+330 minutes')`;
+// Billed amount not yet settled (statement months not marked paid), incl. billed rental extras
+const companyUnpaid = (companyId) => db.prepare(`SELECT COALESCE(SUM(total + CASE WHEN extra_status = 'billed' THEN extra_total ELSE 0 END), 0) s FROM bookings
+  WHERE company_id = ? AND billing = 'company' AND status <> 'cancelled' AND invoice_no IS NOT NULL
+  AND ${istMonth('invoice_at')} NOT IN (SELECT month FROM company_statements WHERE company_id = ? AND paid_at IS NOT NULL)`).get(companyId, companyId).s;
+function publicCustomer(c) {
+  const m = membershipOf(c);
+  return { id: c.id, name: decPII(c.name_enc), phone: decPII(c.phone_enc), email: decPII(c.email_enc), company: m ? { id: m.company_id, name: m.company_name, role: m.role } : null };
+}
 
 // ---------- owner & staff accounts ----------
 // "owner" logs in with ADMIN_PASSWORD (env). Staff accounts are created by the owner and stored with scrypt hashes.
@@ -205,28 +231,38 @@ function parsePlace(p, label) {
 }
 
 function parseTrip(body) {
+  const rental = body.tripType === 'rental';
   const from = parsePlace(body.from, 'Pickup');
-  const to = parsePlace(body.to, 'Drop');
-  if (geo.haversineKm(from, to) < 0.3) throw bad('Pickup and drop are the same place');
+  // Rentals are local (within NCR) and may end where they started, so a drop point is optional
+  const to = rental && !body.to?.name ? { ...from } : parsePlace(body.to, 'Drop');
+  if (!rental && geo.haversineKm(from, to) < 0.3) throw bad('Pickup and drop are the same place');
+  if (rental && !geo.inNcr(to)) throw bad('Hourly rentals are for use within Delhi NCR. For outstation trips choose Round trip.');
+  const rentalPackage = rental ? String(body.rentalPackage || '') : null;
+  if (rental && !cfg.rateCard.dzire.rentalPackages.some((p) => p.key === rentalPackage)) throw bad('Choose a rental package');
   if (!geo.inNcr(from)) throw bad(`Pickup must be within ${cfg.business.serviceArea} – we currently serve Delhi NCR only`);
   const pickupAt = new Date(body.pickupAt);
   if (isNaN(pickupAt)) throw bad('Pickup date & time is required');
   if (pickupAt.getTime() < Date.now() + 30 * 60000) throw bad('Pickup time must be at least 30 minutes from now');
   if (pickupAt.getTime() > Date.now() + 90 * 864e5) throw bad('Bookings can be made up to 90 days in advance');
-  const tripType = body.tripType === 'roundtrip' ? 'roundtrip' : 'oneway';
-  const days = Math.min(15, Math.max(1, parseInt(body.days, 10) || 1));
+  const tripType = ['roundtrip', 'rental'].includes(body.tripType) ? body.tripType : 'oneway';
+  const days = rental ? 1 : Math.min(15, Math.max(1, parseInt(body.days, 10) || 1));
   const lug = body.luggage || {};
   const n = (x) => Math.min(10, Math.max(0, parseInt(x, 10) || 0));
   const luggage = { large: n(lug.large), medium: n(lug.medium), small: n(lug.small), weightKg: Math.min(200, Math.max(0, Number(lug.weightKg) || 0)), description: String(lug.description || '').slice(0, 300) };
-  return { from, to, pickupAt, tripType, days, luggage, car: 'dzire' };
+  return { from, to, pickupAt, tripType, days, luggage, car: 'dzire', rentalPackage };
 }
 
 async function quote(trip, passengers) {
-  const route = await geo.getRoute(trip.from, trip.to);
+  let route;
+  if (trip.tripType === 'rental') {
+    // No fixed route for a rental. If a drop point is given, show it for the driver's planning.
+    const sameSpot = geo.haversineKm(trip.from, trip.to) < 0.3;
+    route = sameSpot ? { source: 'rental', distanceKm: 0, durationMin: 0, geometry: [[trip.from.lat, trip.from.lng]], steps: [] } : { ...(await geo.getRoute(trip.from, trip.to)), source: 'rental' };
+  } else route = await geo.getRoute(trip.from, trip.to);
   const fare = calculateFare({
     distanceKm: route.distanceKm, durationMin: route.durationMin, pickupAt: trip.pickupAt.toISOString(),
     tripType: trip.tripType, days: trip.days, airport: trip.from.airport || trip.to.airport,
-    luggage: trip.luggage, passengers, car: trip.car,
+    luggage: trip.luggage, passengers, car: trip.car, rentalPackage: trip.rentalPackage,
   });
   return { route, fare };
 }
@@ -261,6 +297,19 @@ function checkOtp(key, codeIn) {
 function financialYear(d = new Date()) {
   const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
   return `${y}-${String((y + 1) % 100).padStart(2, '0')}`;
+}
+
+const nextInvoiceNo = () => { const fy = financialYear(); return `SHT/${fy}/${String(nextCounter('invoice-' + fy)).padStart(5, '0')}`; };
+
+// Company (B2B) booking: confirmed right after OTP, invoiced to the company and billed on the monthly statement
+function confirmCompanyBooking(b, by) {
+  return tx(() => {
+    const inv = b.invoice_no || nextInvoiceNo();
+    db.prepare("UPDATE bookings SET status='confirmed', payment_status='company_billed', payment_method='Company account', invoice_no=?, invoice_at=COALESCE(invoice_at, ?) WHERE id=?").run(inv, nowIso(), b.id);
+    logEvent(b.id, 'payment', 'Billed to company account – payable on the monthly statement', by);
+    logEvent(b.id, 'invoice', `Invoice ${inv} issued to the company`, by);
+    return inv;
+  });
 }
 
 function confirmPayment(b, method, ref, by) {
@@ -326,6 +375,18 @@ app.post('/api/bookings', wrap(async (req, res) => {
   const c = { ...(body.customer || {}) };
   // A logged-in customer always books with their own verified mobile and email
   if (cust) { const p = publicCustomer(cust); c.phone = p.phone; c.email = p.email; c.name = c.name || p.name; }
+  // B2B: bill to the employee's company (employee self-booking), or office phone booking for a company
+  let company = null;
+  if (body.billing === 'company') {
+    if (cust) {
+      const m = membershipOf(cust);
+      if (!m) throw new HttpError(403, 'Your mobile number is not on a company account. Choose personal payment or ask your travel desk to add you.');
+      company = db.prepare('SELECT * FROM companies WHERE id = ?').get(m.company_id);
+    } else {
+      company = db.prepare('SELECT * FROM companies WHERE id = ? AND active = 1').get(Number(body.companyId));
+      if (!company) throw bad('Select an active company to bill');
+    }
+  }
   const name = String(c.name || '').trim();
   if (name.length < 2 || name.length > 80) throw bad('Enter the full name of the person booking');
   if (!V.validPhone(c.phone)) throw bad('Enter a valid 10-digit Indian mobile number');
@@ -359,6 +420,9 @@ app.post('/api/bookings', wrap(async (req, res) => {
   }
 
   const { route, fare } = await quote(trip, passengers.length);
+  if (company && company.credit_limit > 0 && companyUnpaid(company.id) + fare.total > company.credit_limit) {
+    throw bad(`${company.name}'s credit limit is reached. Please pay personally, or ask your travel desk to clear the pending statement.`);
+  }
   const date = new Date();
   const id = `ST${String(date.getFullYear()).slice(2)}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}${sec.token(3).toUpperCase()}`;
   const accessToken = sec.token();
@@ -369,16 +433,16 @@ app.post('/api/bookings', wrap(async (req, res) => {
   db.prepare(`INSERT INTO bookings (id, access_token, status, source, pickup_name, pickup_lat, pickup_lng, drop_name, drop_lat, drop_lng, airport,
     pickup_at, trip_type, days, car_type, distance_km, duration_min, route_source, route_json, fare_json, total,
     customer_name, phone, email, id_type, id_number_enc, id_masked, id_format_valid, id_doc, passengers_json, luggage_json, notes,
-    customer_id, phone_hash, email_hash)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+    customer_id, phone_hash, email_hash, rental_package, company_id, billing)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
     id, accessToken, 'otp_pending', admin && body.source === 'phone' ? 'phone' : 'web',
     trip.from.name, trip.from.lat, trip.from.lng, trip.to.name, trip.to.lat, trip.to.lng, trip.from.airport || trip.to.airport ? 1 : 0,
     trip.pickupAt.toISOString(), trip.tripType, trip.days, trip.car, fare.distanceKm, fare.durationMin, route.source,
     JSON.stringify({ geometry: route.geometry, steps: route.steps }), JSON.stringify(fare), fare.total,
     encPII(name), encPII(V.normPhone(c.phone)), encPII(String(c.email).trim().toLowerCase()), idType, sec.encrypt(idNorm), V.maskId(idType, idNorm),
     idCheck.ok ? 1 : 0, docFile, encPII(JSON.stringify(passengers)), JSON.stringify(trip.luggage), encPII(String(body.notes || '').slice(0, 500)),
-    cust ? cust.id : null, phoneHash(c.phone), emailHash(c.email));
-  logEvent(id, 'created', `Booking created (${admin && body.source === 'phone' ? 'phone booking by admin' : 'website'})`, who(req));
+    cust ? cust.id : null, phoneHash(c.phone), emailHash(c.email), trip.rentalPackage, company ? company.id : null, company ? 'company' : 'personal');
+  logEvent(id, 'created', `Booking created (${admin && body.source === 'phone' ? 'phone booking by admin' : 'website'}${trip.tripType === 'rental' ? `, rental ${fare.packageLabel}` : ''}${company ? `, billed to ${company.name}` : ''})`, who(req));
   if (!idCheck.ok) logEvent(id, 'id_warning', `ID format check: ${idCheck.error}`, who(req));
   const b = getBooking(id);
   const otp = await issueOtp(b);
@@ -495,15 +559,20 @@ app.post('/api/bookings/:id/otp/verify', (req, res) => {
   checkOtp(b.id, req.body.code);
   db.prepare("UPDATE bookings SET status='payment_pending', otp_verified_at=? WHERE id=?").run(nowIso(), b.id);
   logEvent(b.id, 'otp', 'Mobile & email verified by OTP', who(req));
+  if (b.billing === 'company') { confirmCompanyBooking(getBooking(b.id), who(req)); return res.json({ ok: true, status: 'confirmed', billing: 'company' }); }
   res.json({ ok: true, status: 'payment_pending' });
 });
 
 app.get('/api/bookings/:id/payment', wrap(async (req, res) => {
   const b = authBooking(req);
   if (b.status === 'otp_pending') throw bad('Verify OTP first');
-  const u = new URLSearchParams({ pa: cfg.business.upiId, pn: cfg.business.upiName, am: b.total.toFixed(2), cu: 'INR', tn: `Shubh-Travel booking ${b.id}`, tr: b.id });
+  const extra = req.query.extra === '1';
+  if (b.billing === 'company') throw bad('This trip is billed to your company account – nothing to pay now');
+  if (extra && b.extra_status !== 'due') throw bad('No extra charges are due for this booking');
+  const amount = extra ? b.extra_total : b.total;
+  const u = new URLSearchParams({ pa: cfg.business.upiId, pn: cfg.business.upiName, am: amount.toFixed(2), cu: 'INR', tn: `Shubh-Travel ${extra ? 'extra charges' : 'booking'} ${b.id}`, tr: extra ? `${b.id}X` : b.id });
   const upiLink = 'upi://pay?' + u.toString().replace(/\+/g, '%20').replace(/%40/g, '@');
-  res.json({ amount: b.total, upiId: cfg.business.upiId, payee: cfg.business.upiName, upiLink, qr: await QRCode.toDataURL(upiLink, { margin: 1, width: 280 }), status: b.payment_status });
+  res.json({ amount, upiId: cfg.business.upiId, payee: cfg.business.upiName, upiLink, qr: await QRCode.toDataURL(upiLink, { margin: 1, width: 280 }), status: extra ? b.extra_status : b.payment_status });
 }));
 
 app.post('/api/bookings/:id/payment', (req, res) => {
@@ -531,12 +600,18 @@ app.get('/api/bookings/:id/invoice', (req, res) => {
   const b = authBooking(req);
   if (!b.invoice_no) throw bad('Invoice is issued after payment is confirmed');
   const fare = J(b.fare_json, {});
-  const inter = placeOfSupply(b) === 'inter';
+  const company = b.company_id ? db.prepare('SELECT name, gstin, address, state, email FROM companies WHERE id = ?').get(b.company_id) : null;
+  const inter = placeOfSupply(b, company) === 'inter';
+  const taxSplit = (f) => (inter ? [{ label: `IGST @ ${f.gstPct}%`, amount: f.gst }]
+    : [{ label: `CGST @ ${f.gstPct / 2}%`, amount: Math.round(f.gst * 50) / 100 }, { label: `SGST @ ${f.gstPct / 2}%`, amount: Math.round(f.gst * 50) / 100 }]);
+  const ex = b.extra_invoice_no ? J(b.extra_json, null) : null;
   res.json({
     business: cfg.business, invoiceNo: b.invoice_no, invoiceAt: b.invoice_at, booking: serialize(b, { admin: isAdmin(req) }),
     sac: '996412', // Local passenger transport by motor vehicle on hire / rent-a-cab
-    tax: inter ? [{ label: `IGST @ ${fare.gstPct}%`, amount: fare.gst }]
-      : [{ label: `CGST @ ${fare.gstPct / 2}%`, amount: Math.round(fare.gst * 50) / 100 }, { label: `SGST @ ${fare.gstPct / 2}%`, amount: Math.round(fare.gst * 50) / 100 }],
+    buyer: company ? { type: 'company', ...company } : { type: 'individual', name: b.customer_name },
+    tax: taxSplit(fare),
+    // Supplementary invoice for rental extra km / hours
+    extra: ex ? { invoiceNo: b.extra_invoice_no, invoiceAt: b.extra_invoice_at, status: b.extra_status, lines: ex.lines, subtotal: ex.subtotal, gstPct: ex.gstPct, gst: ex.gst, roundOff: ex.roundOff, total: ex.total, tax: taxSplit(ex) } : null,
   });
 });
 
@@ -695,6 +770,111 @@ app.get('/api/admin/audit', requireOwner, (req, res) => {
   res.json(db.prepare('SELECT at, actor, action, detail, ip FROM audit_log ORDER BY id DESC LIMIT 300').all());
 });
 
+// ---------- B2B: companies (owner side) ----------
+const GSTIN_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const monthOk = (m) => (/^\d{4}-\d{2}$/.test(m || '') ? m : new Date(Date.now() + 330 * 60000).toISOString().slice(0, 7));
+function addMember(companyId, name, phone, role) {
+  if (!V.validPhone(phone)) throw bad('Enter a valid 10-digit mobile number for the employee');
+  const ph = phoneHash(phone);
+  const ex = db.prepare('SELECT * FROM company_members WHERE phone_hash = ?').get(ph);
+  if (ex && ex.company_id !== companyId) throw bad('This mobile number is already linked to another company');
+  const r = role === 'admin' ? 'admin' : 'booker';
+  if (ex) db.prepare('UPDATE company_members SET role = ?, name_enc = COALESCE(?, name_enc) WHERE id = ?').run(r, name ? encPII(name) : null, ex.id);
+  else db.prepare('INSERT INTO company_members (company_id, phone_hash, name_enc, phone_enc, role) VALUES (?,?,?,?,?)').run(companyId, ph, encPII(String(name || '').slice(0, 80)), encPII(V.normPhone(phone)), r);
+}
+const membersOf = (companyId) => db.prepare('SELECT m.*, (SELECT COUNT(*) FROM customers c WHERE c.phone_hash = m.phone_hash AND c.verified = 1) AS registered FROM company_members m WHERE company_id = ? ORDER BY role, id').all(companyId)
+  .map((m) => ({ id: m.id, name: decPII(m.name_enc), phone: decPII(m.phone_enc), role: m.role, registered: !!m.registered, addedAt: m.added_at }));
+// Monthly statement: every invoice (trip + rental extras) billed to the company in that month (IST)
+function companyStatement(companyId, month, onlyPhoneHash = null) {
+  const rows = db.prepare(`SELECT * FROM bookings WHERE company_id = ? AND billing = 'company' AND status <> 'cancelled' AND (? IS NULL OR phone_hash = ?)
+    AND (${istMonth('invoice_at')} = ? OR ${istMonth('extra_invoice_at')} = ?) ORDER BY invoice_at`).all(companyId, onlyPhoneHash, onlyPhoneHash, month, month).map(hydrate);
+  const lines = [];
+  for (const b of rows) {
+    const base = { bookingId: b.id, employee: b.customer_name, pickupAt: b.pickup_at, route: b.trip_type === 'rental' ? `Rental ${J(b.fare_json, {}).packageLabel} from ${b.pickup_name}` : `${b.pickup_name} → ${b.drop_name}` };
+    if (b.invoice_no && monthOk(String(new Date(Date.parse(b.invoice_at) + 330 * 60000).toISOString()).slice(0, 7)) === month) lines.push({ ...base, invoiceNo: b.invoice_no, invoiceAt: b.invoice_at, kind: 'Trip', amount: b.total });
+    if (b.extra_invoice_no && b.extra_status === 'billed' && new Date(Date.parse(b.extra_invoice_at) + 330 * 60000).toISOString().slice(0, 7) === month) lines.push({ ...base, invoiceNo: b.extra_invoice_no, invoiceAt: b.extra_invoice_at, kind: 'Rental extras', amount: b.extra_total });
+  }
+  const st = db.prepare('SELECT * FROM company_statements WHERE company_id = ? AND month = ?').get(companyId, month);
+  return { month, lines, total: lines.reduce((s, l) => s + l.amount, 0), trips: rows.length, paidAt: st?.paid_at || null, paidRef: st?.paid_ref || null };
+}
+const companyOut = (co) => ({ id: co.id, name: co.name, gstin: co.gstin, address: co.address, state: co.state, email: co.email, phone: co.phone, creditLimit: co.credit_limit, active: !!co.active, unpaid: companyUnpaid(co.id) });
+
+app.get('/api/admin/companies', requireAdmin, (req, res) => {
+  res.json(db.prepare('SELECT * FROM companies ORDER BY active DESC, name').all().map((co) => ({ ...companyOut(co), members: db.prepare('SELECT COUNT(*) c FROM company_members WHERE company_id = ?').get(co.id).c })));
+});
+app.post('/api/admin/companies', requireOwner, (req, res) => {
+  const b = req.body || {};
+  const name = String(b.name || '').trim().slice(0, 120);
+  if (name.length < 2) throw bad('Enter the company name');
+  const gstin = String(b.gstin || '').trim().toUpperCase();
+  if (gstin && !GSTIN_RE.test(gstin)) throw bad('GSTIN format looks wrong (15 characters, e.g. 07ABCDE1234F1Z5)');
+  if (b.email && !V.validEmail(b.email)) throw bad('Enter a valid billing email');
+  const credit = Math.max(0, Math.min(10000000, parseInt(b.creditLimit, 10) || 0));
+  const vals = [name, gstin || null, String(b.address || '').slice(0, 300) || null, String(b.state || '').slice(0, 40) || null, b.email ? String(b.email).trim().toLowerCase() : null, b.phone ? V.normPhone(b.phone) : null, credit, b.active === false ? 0 : 1];
+  let id = Number(b.id) || null;
+  tx(() => {
+    if (id) { if (!db.prepare('SELECT 1 FROM companies WHERE id = ?').get(id)) throw new HttpError(404, 'Company not found'); db.prepare('UPDATE companies SET name=?, gstin=?, address=?, state=?, email=?, phone=?, credit_limit=?, active=? WHERE id=?').run(...vals, id); }
+    else id = Number(db.prepare('INSERT INTO companies (name, gstin, address, state, email, phone, credit_limit, active) VALUES (?,?,?,?,?,?,?,?)').run(...vals).lastInsertRowid);
+    if (b.adminPhone) addMember(id, b.adminName, b.adminPhone, 'admin');
+  });
+  audit(req, b.id ? 'company_updated' : 'company_added', `${name}${b.adminPhone ? ' (travel desk admin set)' : ''}`);
+  res.json({ ok: true, id });
+});
+app.get('/api/admin/companies/:id', requireAdmin, (req, res) => {
+  const co = db.prepare('SELECT * FROM companies WHERE id = ?').get(Number(req.params.id));
+  if (!co) throw new HttpError(404, 'Company not found');
+  res.json({ ...companyOut(co), membersList: membersOf(co.id), statement: companyStatement(co.id, monthOk(req.query.month)) });
+});
+app.post('/api/admin/companies/:id/members', requireOwner, (req, res) => {
+  const co = db.prepare('SELECT id, name FROM companies WHERE id = ?').get(Number(req.params.id));
+  if (!co) throw new HttpError(404, 'Company not found');
+  addMember(co.id, req.body.name, req.body.phone, req.body.role);
+  audit(req, 'company_member_added', `${co.name}: ${req.body.role === 'admin' ? 'admin' : 'employee'} …${V.normPhone(req.body.phone).slice(-4)}`);
+  res.json({ ok: true });
+});
+app.delete('/api/admin/companies/:id/members/:mid', requireOwner, (req, res) => {
+  db.prepare('DELETE FROM company_members WHERE id = ? AND company_id = ?').run(Number(req.params.mid), Number(req.params.id));
+  audit(req, 'company_member_removed', `company ${req.params.id}`);
+  res.json({ ok: true });
+});
+app.post('/api/admin/companies/:id/statement-paid', requireOwner, (req, res) => {
+  const co = db.prepare('SELECT id, name FROM companies WHERE id = ?').get(Number(req.params.id));
+  if (!co) throw new HttpError(404, 'Company not found');
+  const month = monthOk(req.body.month);
+  db.prepare('INSERT INTO company_statements (company_id, month, paid_at, paid_ref) VALUES (?,?,?,?) ON CONFLICT(company_id, month) DO UPDATE SET paid_at = excluded.paid_at, paid_ref = excluded.paid_ref')
+    .run(co.id, month, nowIso(), String(req.body.ref || '').slice(0, 40) || null);
+  audit(req, 'statement_paid', `${co.name} ${month}`);
+  res.json({ ok: true });
+});
+
+// ---------- B2B: company portal (employees / travel desk) ----------
+function requireMember(req, res, next) {
+  const c = customerOf(req);
+  if (!c) return next(new HttpError(401, 'Please log in first'));
+  req.member = membershipOf(c);
+  if (!req.member) return next(new HttpError(403, 'Your mobile number is not on a company account'));
+  next();
+}
+const requireCompanyAdmin = (req, res, next) => requireMember(req, res, (e) => (e ? next(e) : req.member.role !== 'admin' ? next(new HttpError(403, 'Only your company travel desk (admin) can do this')) : next()));
+
+app.get('/api/company', requireMember, (req, res) => {
+  const co = db.prepare('SELECT * FROM companies WHERE id = ?').get(req.member.company_id);
+  const admin = req.member.role === 'admin';
+  res.json({ company: companyOut(co), role: req.member.role, members: admin ? membersOf(co.id) : null,
+    statement: companyStatement(co.id, monthOk(req.query.month), admin ? null : req.customer.phone_hash) });
+});
+app.post('/api/company/members', requireCompanyAdmin, (req, res) => {
+  addMember(req.member.company_id, req.body.name, req.body.phone, req.body.role);
+  res.json({ ok: true });
+});
+app.delete('/api/company/members/:mid', requireCompanyAdmin, (req, res) => {
+  const m = db.prepare('SELECT * FROM company_members WHERE id = ? AND company_id = ?').get(Number(req.params.mid), req.member.company_id);
+  if (!m) throw new HttpError(404, 'Employee not found');
+  if (m.id === req.member.id) throw bad('You cannot remove yourself');
+  db.prepare('DELETE FROM company_members WHERE id = ?').run(m.id);
+  res.json({ ok: true });
+});
+
 app.get('/api/admin/stats', requireAdmin, (req, res) => {
   const by = Object.fromEntries(db.prepare('SELECT status, COUNT(*) c FROM bookings GROUP BY status').all().map((r) => [r.status, r.c]));
   const revenue = db.prepare("SELECT COALESCE(SUM(total),0) s FROM bookings WHERE payment_status='paid' AND status <> 'cancelled'").get().s;
@@ -746,13 +926,46 @@ app.post('/api/admin/bookings/:id/status', requireAdmin, (req, res) => {
     db.prepare("UPDATE bookings SET status='on_trip', trip_started_at=? WHERE id=?").run(nowIso(), b.id);
     logEvent(b.id, 'trip_start', 'Passenger picked up – trip started', who(req));
   } else if (status === 'completed') {
-    db.prepare("UPDATE bookings SET status='completed', trip_ended_at=? WHERE id=?").run(nowIso(), b.id);
-    logEvent(b.id, 'trip_end', 'Trip completed – passenger dropped', who(req));
+    const endedAt = nowIso();
+    if (b.trip_type === 'rental') {
+      // Usage defaults: km from the car's GPS trail during the trip, hours from start → end. The office can correct both.
+      const gpsKm = b.vehicle_id && b.trip_started_at ? trackData(b.vehicle_id, Date.parse(b.trip_started_at)).trailKm : 0;
+      const usedH = b.trip_started_at ? (Date.parse(endedAt) - Date.parse(b.trip_started_at)) / 3600000 : 0;
+      const km = req.body.actualKm != null && req.body.actualKm !== '' ? Number(req.body.actualKm) : gpsKm;
+      const hrs = req.body.actualHours != null && req.body.actualHours !== '' ? Number(req.body.actualHours) : usedH;
+      if (!(km >= 0 && km < 2000) || !(hrs >= 0 && hrs < 72)) throw bad('Enter valid km driven and hours used');
+      const ex = rentalExtras({ rentalPackage: b.rental_package, actualKm: km, actualHours: hrs });
+      tx(() => {
+        const company = b.billing === 'company';
+        const st = ex.total ? (company ? 'billed' : 'due') : 'none';
+        const inv = company && ex.total ? nextInvoiceNo() : null;
+        db.prepare('UPDATE bookings SET status=\'completed\', trip_ended_at=?, actual_km=?, actual_hours=?, extra_json=?, extra_total=?, extra_status=?, extra_invoice_no=?, extra_invoice_at=? WHERE id=?')
+          .run(endedAt, ex.actualKm, ex.actualHours, JSON.stringify(ex), ex.total, st, inv, inv ? endedAt : null, b.id);
+        logEvent(b.id, 'trip_end', `Rental completed – ${ex.actualKm} km, ${ex.actualHours} h used${ex.total ? `; extra charges ₹${ex.total}${company ? ` billed to company (invoice ${inv})` : ' due'}` : '; no extra charges'}`, who(req));
+      });
+    } else {
+      db.prepare("UPDATE bookings SET status='completed', trip_ended_at=? WHERE id=?").run(endedAt, b.id);
+      logEvent(b.id, 'trip_end', 'Trip completed – passenger dropped', who(req));
+    }
   } else {
     db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);
     logEvent(b.id, 'cancelled', 'Cancelled by office' + (req.body.reason ? `: ${String(req.body.reason).slice(0, 200)}` : ''), who(req));
   }
   res.json(serialize(getBooking(b.id), { admin: true }));
+});
+
+// Rental extra charges received (UPI / cash to driver) → supplementary tax invoice
+app.post('/api/admin/bookings/:id/extra-paid', requireAdmin, (req, res) => {
+  const b = getBooking(req.params.id);
+  if (b.extra_status !== 'due') throw bad('No extra charges are due for this booking');
+  const method = String(req.body.method || 'UPI').slice(0, 20), ref = req.body.ref ? String(req.body.ref).toUpperCase().slice(0, 30) : null;
+  const inv = tx(() => {
+    const n = nextInvoiceNo();
+    db.prepare("UPDATE bookings SET extra_status='paid', extra_invoice_no=?, extra_invoice_at=? WHERE id=?").run(n, nowIso(), b.id);
+    logEvent(b.id, 'extra_paid', `Extra charges ₹${b.extra_total} received (${method}${ref ? ', ref ' + ref : ''}) – supplementary invoice ${n}`, who(req));
+    return n;
+  });
+  res.json({ ok: true, invoiceNo: inv });
 });
 
 app.post('/api/admin/bookings/:id/verify-id', requireAdmin, (req, res) => {

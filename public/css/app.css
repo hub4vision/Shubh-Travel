@@ -234,3 +234,13 @@ div.f{display:flex;flex-direction:column;gap:5px;font-size:.82rem;font-weight:60
 .dtp-err{color:var(--err);font-weight:600}
 @media (max-width:640px){.dtp-panel{grid-template-columns:1fr;padding:12px}}
 #quick .dtp-panel{grid-template-columns:1fr}
+
+/* ---------- rental packages ---------- */
+.pkgs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.pkg{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:12px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);font:inherit;color:var(--tx);text-align:left;cursor:pointer;text-decoration:none}
+.pkg b{font-size:1.05rem}.pkg span{font-size:.82rem;color:var(--mut)}.pkg strong{font-size:1.25rem;color:var(--p);margin-top:4px}.pkg small{font-size:.72rem;color:var(--mut)}
+.pkg:hover{border-color:var(--p)}
+.pkg.on{border-color:var(--p);background:var(--p-soft);box-shadow:0 0 0 2px var(--p) inset}
+.r{text-align:right}
+@media (max-width:560px){.pkgs{grid-template-columns:1fr}}
+@media print{.invoice-like{border:0;box-shadow:none}}

@@ -97,6 +97,43 @@ addCol('bookings', 'phone_hash', 'TEXT');
 addCol('bookings', 'email_hash', 'TEXT');
 db.exec('CREATE INDEX IF NOT EXISTS ix_bookings_customer ON bookings(customer_id); CREATE INDEX IF NOT EXISTS ix_bookings_phone_hash ON bookings(phone_hash);');
 
+// Hourly rentals: package booked + actual usage and extra charges recorded at trip end (separate supplementary invoice)
+addCol('bookings', 'rental_package', 'TEXT');
+addCol('bookings', 'actual_km', 'REAL');
+addCol('bookings', 'actual_hours', 'REAL');
+addCol('bookings', 'extra_json', 'TEXT');
+addCol('bookings', 'extra_total', 'INTEGER NOT NULL DEFAULT 0');
+addCol('bookings', 'extra_status', "TEXT NOT NULL DEFAULT 'none'"); // none | due | paid | billed (company)
+addCol('bookings', 'extra_invoice_no', 'TEXT');
+addCol('bookings', 'extra_invoice_at', 'TEXT');
+
+// B2B: corporate accounts. Employees are linked by mobile (HMAC hash); company bookings are billed monthly.
+db.exec(`
+CREATE TABLE IF NOT EXISTS companies (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL, gstin TEXT, address TEXT, state TEXT,
+  email TEXT, phone TEXT,
+  credit_limit INTEGER NOT NULL DEFAULT 50000,   -- max unpaid amount; 0 = no limit
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS company_members (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  company_id INTEGER NOT NULL REFERENCES companies(id),
+  phone_hash TEXT UNIQUE NOT NULL,                -- one company per mobile number
+  name_enc TEXT, phone_enc TEXT,
+  role TEXT NOT NULL DEFAULT 'booker',            -- admin | booker
+  added_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS company_statements (
+  company_id INTEGER NOT NULL REFERENCES companies(id), month TEXT NOT NULL,
+  paid_at TEXT, paid_ref TEXT, PRIMARY KEY (company_id, month)
+);
+`);
+addCol('bookings', 'company_id', 'INTEGER REFERENCES companies(id)');
+addCol('bookings', 'billing', "TEXT NOT NULL DEFAULT 'personal'"); // personal | company
+db.exec('CREATE INDEX IF NOT EXISTS ix_bookings_company ON bookings(company_id);');
+
 // Demo vehicle so tracking works out of the box. Replace with real fleet via Admin → Fleet.
 // In production its GPS device ID is long and random, because the ID is what authorises position updates.
 const count = db.prepare('SELECT COUNT(*) c FROM vehicles').get().c;

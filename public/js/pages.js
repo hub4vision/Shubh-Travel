@@ -40,6 +40,8 @@ export function renderHome(main) {
       <div class="feature"><div class="ic">📲</div><h3>UPI payment</h3><p>Scan the QR or open your UPI app. Booking is confirmed once payment is verified.</p></div>
       <div class="feature"><div class="ic">🧾</div><h3>GST invoice</h3><p>Downloadable tax invoice for every trip – ideal for office reimbursements.</p></div>
       <div class="feature"><div class="ic">🧳</div><h3>Luggage & passenger record</h3><p>We record who travels and what bags are loaded, so nothing goes missing.</p></div>
+      <div class="feature"><div class="ic">⏱️</div><h3>Car on rent by the hour</h3><p>4, 8 or 12-hour packages with driver from ${inr(c.rateCard.rentalPackages[0].price)}. Keep the car for meetings, shopping or a city tour.</p></div>
+      <div class="feature"><div class="ic">🏢</div><h3>Corporate accounts</h3><p>Company travel desk, employee bookings, GST invoices in your company's name and one monthly bill. <a href="#/company">Details</a></p></div>
       <div class="feature"><div class="ic">📹</div><h3>Dashcam on board</h3><p>Every cab has a dashcam recording the road ahead and the cabin, for your safety and quick help if anything goes wrong.</p></div>
       <div class="feature"><div class="ic">🎵</div><h3>Company-fitted music system</h3><p>Play your own music over Bluetooth or USB, or listen to FM radio, through the factory-fitted speakers.</p></div>
     </div>
@@ -109,6 +111,10 @@ export function renderFares(main) {
       <div class="card"><h3 class="mb">Outstation (over ${rc.outstationThresholdKm} km or round trip)</h3>
         <dl class="kv"><dt>Per km</dt><dd>${inr(rc.outstationPerKm)}</dd><dt>Round trip minimum</dt><dd>${rc.outstationMinKm} km / day</dd><dt>Driver allowance</dt><dd>${inr(rc.driverAllowancePerDay)} / day</dd><dt>Tolls, state tax, parking</dt><dd>At actuals</dd></dl></div>
     </div>
+    <div class="card mt"><h3 class="mb">Hourly rental – car + driver on rent</h3><p class="small muted mb">Within Delhi NCR. Keep the car and driver for meetings, shopping, weddings or a city tour.</p>
+      <div class="pkgs">${rc.rentalPackages.map((p) => `<a class="pkg" href="#/book"><b>${p.hours} hours</b><span>${p.km} km included</span><strong>${inr(p.price)}</strong><small>+ ${rc.gstPct}% GST</small></a>`).join('')}</div>
+      <p class="small mt">Extra km ${inr(rc.rentalExtraKm)}/km · extra time ${inr(rc.rentalExtraHour)} per started hour (${rc.rentalGraceMin} min grace) · driver night allowance ${inr(rc.rentalNightAllowance)} if the rental runs into ${rc.nightStartHour}:00–0${rc.nightEndHour}:00 · airport entry ${inr(rc.airportCharge)}.</p></div>
+    <div class="card mt"><h3 class="mb">Corporate / company accounts</h3><p class="small">Companies get a travel-desk login, employee bookings without paying each time, GST invoices in the company's name and one monthly statement. <a href="#/company">Learn more</a>.</p></div>
     <div class="card mt"><h3 class="mb">Formula</h3>
       <p class="small"><b>City:</b> max(Base + (km − ${rc.includedKm}) × ${inr(rc.perKm)} + minutes × ${inr(rc.perMinute)}, ${inr(rc.minFare)}) → +night % → +airport → +extra luggage → +${rc.gstPct}% GST</p>
       <p class="small mt"><b>Outstation:</b> billable km × ${inr(rc.outstationPerKm)} + driver allowance × days → +night % → +airport → +extra luggage → +${rc.gstPct}% GST. Round trip billable km = max(2 × distance, ${rc.outstationMinKm} × days).</p>
@@ -151,16 +157,22 @@ export async function renderBooking(main, id) {
   main.innerHTML = `<div class="wrap">
     <div class="row between"><div><h1 class="sec-title">Trip itinerary</h1><p class="muted">Booking <b>${esc(b.id)}</b> · ${statusBadge(b.status, b.statusLabel)}</p></div>
       <div class="row no-print">${b.invoiceNo ? `<a class="btn btn-acc btn-sm" href="#/invoice/${esc(b.id)}">🧾 Invoice</a>` : ''}<a class="btn btn-ghost btn-sm" href="tel:${esc(biz.phone)}">📞 Call</a>${b.status === 'payment_pending' ? `<button class="btn btn-sm" id="payNow">Pay now</button>` : ''}</div></div>
+    ${b.billing === 'company' ? `<div class="alert info">🏢 Billed to <b>${esc(b.company?.name || 'your company')}</b> – included in the company's monthly statement. Nothing to pay now.</div>` : ''}
+    ${b.rental?.extras?.status === 'due' ? `<div class="alert warn">Extra charges for this rental: <b>${inr(b.rental.extras.total)}</b> (${esc(b.rental.extras.lines.map((l) => l.note).join('; '))}). <button class="btn btn-sm" id="payExtra">Pay ${inr(b.rental.extras.total)} by UPI</button></div>` : ''}
     ${b.status === 'payment_review' ? '<div class="alert info">We received your payment reference and are verifying it. You will get confirmation and invoice shortly.</div>' : ''}
     ${b.status === 'otp_pending' ? '<div class="alert warn">This booking is not verified yet. Please complete OTP verification from the booking page or call us.</div>' : ''}
     <div class="book-layout mt">
       <div>
         <div class="card"><div class="row between mb"><h3>Live tracking</h3><span id="liveTag" class="small muted"></span></div>
           <div id="tmap" class="map tall"></div><div id="tinfo" class="small mt"></div></div>
+        ${b.rental ? `<div class="card"><h3 class="mb">Hourly rental</h3><dl class="kv"><dt>Package</dt><dd>${esc(b.rental.label)} (car + driver)</dd><dt>Starts</dt><dd>${esc(fmtDT(b.pickupAt))}</dd>
+          ${b.rental.actualKm != null ? `<dt>Used</dt><dd>${b.rental.actualKm} km · ${b.rental.actualHours} h</dd>` : ''}
+          ${b.rental.extras ? `<dt>Extra charges</dt><dd>${b.rental.extras.total ? `${inr(b.rental.extras.total)} – ${esc({ due: 'due', paid: 'paid', billed: 'billed to company', none: '' }[b.rental.extras.status] || b.rental.extras.status)}` : 'None'}</dd>` : ''}</dl>
+          ${b.rental.extras?.lines?.length ? `<ul class="small mt">${b.rental.extras.lines.map((l) => `<li>${esc(l.label)}: ${esc(l.note)} – ${inr(l.amount)}</li>`).join('')}</ul>` : ''}</div>` : ''}
         <div class="card"><h3 class="mb">Route itinerary</h3>
           <ul class="itin"><li>🟢 <div><b>Pickup</b><br>${esc(b.pickup.name)}<br><span class="small muted">${esc(fmtDT(b.pickupAt))}</span></div></li>
           ${(b.route?.steps || []).map((s) => `<li>↪ <div>${esc(s.maneuver.replace(/^(\w)/, (m) => m.toUpperCase()))} – ${esc(s.name)}</div><span class="km">${s.km} km</span></li>`).join('')}
-          <li>🔴 <div><b>Drop</b><br>${esc(b.drop.name)}<br><span class="small muted">${b.distanceKm} km · ~${mins(b.durationMin)} drive${b.tripType === 'roundtrip' ? ` · round trip, ${b.days} day(s)` : ''}</span></div></li></ul></div>
+          <li>🔴 <div><b>Drop</b><br>${esc(b.drop.name)}<br><span class="small muted">${b.rental ? 'Final drop point (rental)' : `${b.distanceKm} km · ~${mins(b.durationMin)} drive${b.tripType === 'roundtrip' ? ` · round trip, ${b.days} day(s)` : ''}`}</span></div></li></ul></div>
       </div>
       <aside>
         <div class="card"><h3 class="mb">Cab & driver</h3>${b.vehicle ? `<dl class="kv"><dt>Car</dt><dd>${esc(b.vehicle.model)} (${esc(b.vehicle.color || '')})</dd><dt>Number</dt><dd>${esc(b.vehicle.number)}</dd><dt>Driver</dt><dd>${esc(b.vehicle.driverName || '-')}</dd>${b.vehicle.driverPhone && b.status !== 'completed' ? `<dt>Driver mobile</dt><dd><a href="tel:+91${esc(b.vehicle.driverPhone)}">${esc(b.vehicle.driverPhone)}</a></dd>` : ''}</dl>` : '<p class="small muted">A Dzire & driver will be assigned after confirmation. You will see live location here.</p>'}</div>
@@ -173,6 +185,7 @@ export async function renderBooking(main, id) {
       </aside>
     </div></div>`;
   $('#payNow')?.addEventListener('click', () => payDialog(b, admin));
+  $('#payExtra')?.addEventListener('click', () => payDialog(b, admin, true));
   $('#cancel')?.addEventListener('click', async () => {
     if (!confirm('Cancel this booking?' + (b.payment.status === 'paid' ? ' Refund will be processed as per policy.' : ''))) return;
     try { await api(`/api/bookings/${b.id}/cancel`, { method: 'POST', admin, body: {} }); toast('Booking cancelled'); renderBooking(main, id); }
@@ -212,14 +225,15 @@ export async function renderBooking(main, id) {
   if (['assigned', 'on_trip', 'confirmed', 'payment_review'].includes(b.status)) pollTimer = setInterval(poll, 5000);
 }
 
-async function payDialog(b, admin) {
+async function payDialog(b, admin, extra = false) {
   const d = document.createElement('dialog');
-  d.innerHTML = `<div class="dlg-h"><b>Pay ${inr(b.total)}</b><button class="linkbtn" value="x">✕</button></div><div class="dlg-b center"><span class="spinner"></span></div>`;
+  d.innerHTML = `<div class="dlg-h"><b>Pay ${inr(extra ? b.rental.extras.total : b.total)}${extra ? ' (extra charges)' : ''}</b><button class="linkbtn" value="x">✕</button></div><div class="dlg-b center"><span class="spinner"></span></div>`;
   document.body.appendChild(d); d.showModal();
   d.querySelector('[value=x]').onclick = () => d.close();
   d.addEventListener('close', () => d.remove());
   try {
-    const p = await api(`/api/bookings/${b.id}/payment`, { admin });
+    const p = await api(`/api/bookings/${b.id}/payment${extra ? '?extra=1' : ''}`, { admin });
+    if (extra) { d.querySelector('.dlg-b').innerHTML = `<img class="qr" src="${p.qr}" alt="UPI QR for extra charges"><a class="btn btn-acc" href="${esc(p.upiLink)}">Open UPI app</a><p class="small muted mt">UPI ID ${esc(p.upiId)} · You can also pay the driver. Our office confirms the payment and sends your supplementary invoice.</p>`; return; }
     d.querySelector('.dlg-b').innerHTML = `<img class="qr" src="${p.qr}" alt="UPI QR"><a class="btn btn-acc" href="${esc(p.upiLink)}">Open UPI app</a><p class="small muted mt">UPI ID ${esc(p.upiId)}</p>
       <label class="f mt" style="text-align:left">UPI transaction ID / UTR<input id="dutr" maxlength="22"></label><div class="alert err" id="dErr" hidden></div><button class="btn btn-block mt" id="dok">Submit payment reference</button>`;
     d.querySelector('#dok').onclick = async () => {
@@ -243,16 +257,28 @@ export async function renderInvoice(main, id) {
     <div class="invoice">
       <div class="inv-head"><div><h1>${esc(biz.name)}</h1><p class="small">${esc(biz.address)}<br>GSTIN: ${esc(biz.gstin)}<br>${esc(biz.phone)} · ${esc(biz.email)}</p></div>
         <div style="text-align:right"><h2 style="color:var(--p)">TAX INVOICE</h2><p class="small">Invoice No: <b>${esc(v.invoiceNo)}</b><br>Date: ${esc(fmtD(v.invoiceAt))}<br>Booking: ${esc(b.id)}<br>SAC: ${esc(v.sac)}</p></div></div>
-      <div class="grid g2 mt"><div><b>Billed to</b><p class="small">${esc(b.customer.name)}<br>${esc(b.customer.phone)}<br>${esc(b.customer.email)}<br>${esc(b.customer.idLabel)}: ${esc(b.customer.idMasked)}</p></div>
-        <div><b>Trip</b><p class="small">${esc(b.fare.carName)}${b.vehicle ? ' · ' + esc(b.vehicle.number) : ''}<br>From: ${esc(b.pickup.name)}<br>To: ${esc(b.drop.name)}<br>Pickup: ${esc(fmtDT(b.pickupAt))}<br>${f.totalKm} km · ${b.tripType === 'roundtrip' ? `Round trip (${b.days} day)` : 'One way'} · ${b.passengers.length} passenger(s)</p></div></div>
+      <div class="grid g2 mt"><div><b>Billed to</b><p class="small">${v.buyer?.type === 'company' ? `<b>${esc(v.buyer.name)}</b><br>${v.buyer.gstin ? `GSTIN: ${esc(v.buyer.gstin)}<br>` : ''}${esc(v.buyer.address || '')}${v.buyer.state ? `, ${esc(v.buyer.state)}` : ''}<br>Traveller: ${esc(b.customer.name)}` : `${esc(b.customer.name)}<br>${esc(b.customer.phone)}<br>${esc(b.customer.email)}<br>${esc(b.customer.idLabel)}: ${esc(b.customer.idMasked)}`}</p></div>
+        <div><b>Trip</b><p class="small">${esc(b.fare.carName)}${b.vehicle ? ' · ' + esc(b.vehicle.number) : ''}<br>From: ${esc(b.pickup.name)}<br>To: ${b.rental && b.drop.name === b.pickup.name ? 'Local use within Delhi NCR (return to pickup)' : esc(b.drop.name)}<br>Pickup: ${esc(fmtDT(b.pickupAt))}<br>${b.rental ? `Hourly rental: ${esc(b.rental.label)}` : `${f.totalKm} km · ${b.tripType === 'roundtrip' ? `Round trip (${b.days} day)` : 'One way'}`} · ${b.passengers.length} passenger(s)</p></div></div>
       <table><thead><tr><th>#</th><th>Description</th><th class="r">Amount</th></tr></thead><tbody>
         ${f.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.label)}${l.note ? `<br><span class="small muted">${esc(l.note)}</span>` : ''}</td><td class="r">${inr(l.amount)}</td></tr>`).join('')}
         <tr><td></td><th>Taxable value</th><th class="r">${inr(f.subtotal)}</th></tr>
         ${v.tax.map((t) => `<tr><td></td><td>${esc(t.label)}</td><td class="r">${inr(t.amount)}</td></tr>`).join('')}
         ${f.roundOff ? `<tr><td></td><td>Round off</td><td class="r">${inr(f.roundOff)}</td></tr>` : ''}
         <tr><td></td><th>Total</th><th class="r">${inr(f.total)}</th></tr></tbody></table>
-      <p class="small mt">Paid via ${esc(b.payment.method || 'UPI')}${b.payment.ref ? ` (Ref: ${esc(b.payment.ref)})` : ''} on ${b.payment.paidAt ? esc(fmtD(b.payment.paidAt)) : '-'}. Tolls, parking and state taxes, if any, are extra at actuals.</p>
+      <p class="small mt">${b.billing === 'company' ? 'Billed to company account – payable as per the monthly statement.' : `Paid via ${esc(b.payment.method || 'UPI')}${b.payment.ref ? ` (Ref: ${esc(b.payment.ref)})` : ''} on ${b.payment.paidAt ? esc(fmtD(b.payment.paidAt)) : '-'}.`} Tolls, parking and state taxes, if any, are extra at actuals.</p>
       <p class="small muted mt">GST on passenger transport by motor cab charged @ ${f.gstPct}% (input tax credit not availed). This is a computer-generated invoice and does not require a signature.</p>
-    </div></div>`;
+    </div>
+    ${v.extra ? `<div class="invoice mt2">
+      <div class="inv-head"><div><h1>${esc(biz.name)}</h1><p class="small">GSTIN: ${esc(biz.gstin)}</p></div>
+        <div style="text-align:right"><h2 style="color:var(--p)">TAX INVOICE – RENTAL EXTRAS</h2><p class="small">Invoice No: <b>${esc(v.extra.invoiceNo)}</b><br>Date: ${esc(fmtD(v.extra.invoiceAt))}<br>Booking: ${esc(b.id)} (original invoice ${esc(v.invoiceNo)})<br>SAC: ${esc(v.sac)}</p></div></div>
+      <p class="small mt">Billed to: ${v.buyer?.type === 'company' ? `<b>${esc(v.buyer.name)}</b>${v.buyer.gstin ? ` (GSTIN ${esc(v.buyer.gstin)})` : ''}` : esc(b.customer.name)} · Usage: ${b.rental.actualKm} km, ${b.rental.actualHours} h against ${esc(b.rental.label)}</p>
+      <table><thead><tr><th>#</th><th>Description</th><th class="r">Amount</th></tr></thead><tbody>
+        ${v.extra.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.label)}<br><span class="small muted">${esc(l.note)}</span></td><td class="r">${inr(l.amount)}</td></tr>`).join('')}
+        <tr><td></td><th>Taxable value</th><th class="r">${inr(v.extra.subtotal)}</th></tr>
+        ${v.extra.tax.map((t) => `<tr><td></td><td>${esc(t.label)}</td><td class="r">${inr(t.amount)}</td></tr>`).join('')}
+        ${v.extra.roundOff ? `<tr><td></td><td>Round off</td><td class="r">${inr(v.extra.roundOff)}</td></tr>` : ''}
+        <tr><td></td><th>Total</th><th class="r">${inr(v.extra.total)}</th></tr></tbody></table>
+      <p class="small mt">${v.extra.status === 'billed' ? 'Billed to company account – payable as per the monthly statement.' : 'Received with thanks.'}</p></div>` : ''}
+    </div>`;
   $('#printBtn').onclick = () => window.print();
 }
