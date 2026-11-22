@@ -10,13 +10,64 @@ const carSvg = `<svg viewBox="0 0 400 170" role="img" aria-label="Sedan illustra
   <circle cx="300" cy="140" r="24" fill="#1b1b2f"/><circle cx="300" cy="140" r="10" fill="#ccc"/>
   <text x="200" y="124" text-anchor="middle" font-family="Arial" font-weight="700" font-size="14" fill="#3b1fd1">DZIRE · GPS</text></svg>`;
 
-// Popular one-way routes from Delhi NCR (fixed prices incl. GST) – tap to start a booking with the drop filled in
+// Destination photos (free-licence, from Wikimedia Commons) with credits: public/img/routes/credits.json
+let photosP = null;
+const routePhotos = () => (photosP ||= fetch('/img/routes/credits.json').then((r) => r.json()).catch(() => ({})));
+
+// Popular one-way routes from Delhi NCR (fixed prices incl. GST): photo card → gallery; "Book now" starts a booking
 export function routeCards(rc) {
-  return `<div class="routes">${(rc.popularRoutes || []).map((r) => `<a class="route-card" href="#/book?route=${esc(r.key)}">
-    <span class="small muted">Delhi NCR →</span><b>${esc(r.to)}</b><span class="small muted">~${r.km} km · one way${r.hill ? ' · hills' : ''}</span>
-    <strong>${inr(r.price)}</strong><span class="small">Sedan · incl. GST</span></a>`).join('')}</div>
+  routePhotos().then((ph) => document.querySelectorAll('[data-cover]').forEach((img) => {
+    const p = ph[img.dataset.cover]?.[0]; if (p) img.src = '/img/routes/' + p.file;
+  }));
+  return `<div class="routes-wrap"><button type="button" class="routes-nav prev" data-rscroll="-1" aria-label="Previous routes">‹</button>
+    <div class="routes">${(rc.popularRoutes || []).map((r) => `<div class="route-card">
+      <button type="button" class="rc-photo" data-gallery="${esc(r.key)}" aria-label="See photos of ${esc(r.to)}">
+        <img data-cover="${esc(r.key)}" alt="${esc(r.to)}" loading="lazy" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+        <span class="rc-count">📷 Photos</span>${r.hill ? '<span class="rc-tag">Hills</span>' : ''}</button>
+      <div class="rc-body"><div class="rc-route">Delhi NCR <span>→</span> <b>${esc(r.to)}</b></div>
+        <div class="small muted">~${r.km} km · one way · Dzire</div>
+        <div class="rc-foot"><div><span class="small muted">Starting from</span><strong>${inr(r.price)}</strong></div>
+          <a class="btn btn-sm" href="#/book?route=${esc(r.key)}">Book now →</a></div></div></div>`).join('')}</div>
+    <button type="button" class="routes-nav next" data-rscroll="1" aria-label="More routes">›</button></div>
     <p class="small muted mt">One-way Dzire prices from anywhere in Delhi NCR, including fuel, driver, driver allowance and GST. Tolls, parking and state entry tax extra at actuals. Night pickup (${rc.nightStartHour}:00–0${rc.nightEndHour}:00) +${inr(rc.nightCharge)}. If your route is more than ${rc.routeKmTolerancePct}% longer than shown, the per-km fare (${inr(rc.outstationPerKm)}/km) applies.</p>`;
 }
+
+// Photo gallery popup for a route (opened from a route card photo)
+async function openGallery(routeKey) {
+  const r = (state.config.rateCard.popularRoutes || []).find((x) => x.key === routeKey);
+  const ph = (await routePhotos())[routeKey] || [];
+  if (!r || !ph.length) return;
+  let i = 0;
+  const dlg = document.createElement('div');
+  dlg.className = 'gal'; dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true'); dlg.setAttribute('aria-label', `Photos of ${r.to}`);
+  dlg.innerHTML = `<div class="gal-box">
+    <div class="gal-head"><div><div class="small muted">Delhi NCR → ${esc(r.to)} · ~${r.km} km · one way</div><b>${esc(r.to)} by Dzire · ${inr(r.price)}</b> <span class="small muted">incl. GST</span></div>
+      <div class="row"><a class="btn btn-sm" href="#/book?route=${esc(r.key)}" data-galclose>Book now →</a><button type="button" class="gal-x" data-galclose aria-label="Close">✕</button></div></div>
+    <div class="gal-main"><button type="button" class="gal-arrow l" data-gstep="-1" aria-label="Previous photo">‹</button><img alt=""><span class="gal-car">🚖 AC Dzire · GPS · Dashcam · 4 seats</span><button type="button" class="gal-arrow r" data-gstep="1" aria-label="Next photo">›</button></div>
+    <div class="gal-cap"></div>
+    <div class="gal-thumbs">${ph.map((p, n) => `<button type="button" data-gi="${n}" aria-label="${esc(p.caption)}"><img src="/img/routes/${esc(p.file)}" alt="" loading="lazy"></button>`).join('')}</div></div>`;
+  const show = (n) => {
+    i = (n + ph.length) % ph.length; const p = ph[i];
+    dlg.querySelector('.gal-main img').src = '/img/routes/' + p.file; dlg.querySelector('.gal-main img').alt = p.caption;
+    dlg.querySelector('.gal-cap').innerHTML = `<b>${esc(p.caption)}</b> <span class="small muted">· ${i + 1}/${ph.length} · Photo: <a href="${esc(p.source)}" target="_blank" rel="noopener">${esc(p.author)}</a>, ${p.licenseUrl ? `<a href="${esc(p.licenseUrl)}" target="_blank" rel="noopener">${esc(p.license)}</a>` : esc(p.license)} via Wikimedia Commons</span>`;
+    dlg.querySelectorAll('[data-gi]').forEach((b) => b.classList.toggle('on', +b.dataset.gi === i));
+  };
+  const close = () => { dlg.remove(); document.removeEventListener('keydown', key); };
+  const key = (e) => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowRight') show(i + 1); else if (e.key === 'ArrowLeft') show(i - 1); };
+  dlg.addEventListener('click', (e) => {
+    if (e.target === dlg || e.target.closest('[data-galclose]')) return close();
+    const s = e.target.closest('[data-gstep]'); if (s) return show(i + +s.dataset.gstep);
+    const t = e.target.closest('[data-gi]'); if (t) show(+t.dataset.gi);
+  });
+  document.addEventListener('keydown', key);
+  document.body.appendChild(dlg); show(0); dlg.querySelector('.gal-x').focus();
+}
+
+document.addEventListener('click', (e) => {
+  const g = e.target.closest('[data-gallery]'); if (g) { openGallery(g.dataset.gallery); return; }
+  const s = e.target.closest('[data-rscroll]');
+  if (s) { const row = s.parentElement.querySelector('.routes'); row.scrollBy({ left: +s.dataset.rscroll * row.clientWidth * 0.8, behavior: 'smooth' }); }
+});
 
 export function inclBox(rc) {
   return `<div class="grid g2 incl">

@@ -204,11 +204,39 @@ dialog .dlg-b{padding:18px;max-height:75vh;overflow:auto}
 .fab-wa{background:#25d366}.fab-call{background:var(--p)}
 @media (max-width:760px){.fab{bottom:calc(84px + var(--safe-b, 0px))}.fab-btn{width:48px;height:48px}}
 @media print{.fab{display:none}}
-.routes{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
-.route-card{display:flex;flex-direction:column;gap:3px;padding:14px;border:1px solid var(--line);border-radius:14px;background:#fff;color:var(--tx);text-decoration:none;transition:border-color .15s,box-shadow .15s}
-.route-card:hover{border-color:var(--p);box-shadow:0 6px 16px #3b1fd11a}
-.route-card b{font-size:1.1rem}
-.route-card strong{color:var(--p);font-size:1.25rem;margin-top:6px}
+/* popular routes: photo card slider */
+.routes-wrap{position:relative}
+.routes{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(230px,1fr);gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 14px;scrollbar-width:thin}
+@media (min-width:1000px){.routes{grid-auto-columns:calc((100% - 48px) / 4)}}
+.route-card{scroll-snap-align:start;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:16px;background:#fff;overflow:hidden;box-shadow:0 4px 14px #0000000d;transition:box-shadow .15s,transform .15s}
+.route-card:hover{box-shadow:0 10px 24px #3b1fd122;transform:translateY(-2px)}
+.rc-photo{position:relative;display:block;padding:0;border:0;cursor:zoom-in;aspect-ratio:4/3;background:#e9e6ff;overflow:hidden}
+.rc-photo img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .3s}
+.route-card:hover .rc-photo img{transform:scale(1.05)}
+.rc-count{position:absolute;right:8px;bottom:8px;background:#000a;color:#fff;font-size:.75rem;padding:3px 8px;border-radius:999px}
+.rc-tag{position:absolute;left:8px;top:8px;background:var(--acc);color:var(--tx);font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:999px}
+.rc-body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:4px;flex:1}
+.rc-route{font-size:.95rem}.rc-route b{font-size:1.1rem}.rc-route span{color:var(--p)}
+.rc-foot{display:flex;align-items:flex-end;justify-content:space-between;gap:8px;margin-top:auto;padding-top:8px}
+.rc-foot strong{display:block;color:var(--p);font-size:1.3rem;line-height:1.1}
+.routes-nav{position:absolute;top:30%;z-index:2;width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:#fff;box-shadow:0 4px 12px #0002;font-size:1.5rem;line-height:1;cursor:pointer;color:var(--p)}
+.routes-nav.prev{left:-14px}.routes-nav.next{right:-14px}
+@media (max-width:720px){.routes-nav{display:none}.routes{grid-auto-columns:78%}}
+/* route photo gallery */
+.gal{position:fixed;inset:0;z-index:2000;background:#000c;display:grid;place-items:center;padding:16px}
+.gal-box{background:#fff;border-radius:16px;max-width:980px;width:100%;max-height:96vh;overflow:auto;padding:14px}
+.gal-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.gal-x{border:0;background:#f1f0fb;border-radius:50%;width:36px;height:36px;font-size:1rem;cursor:pointer}
+.gal-main{position:relative;border-radius:12px;overflow:hidden;background:#111;aspect-ratio:16/10}
+.gal-main img{width:100%;height:100%;object-fit:contain;display:block}
+.gal-car{position:absolute;left:10px;bottom:10px;background:#fffffff0;color:var(--tx);font-size:.8rem;font-weight:600;padding:5px 10px;border-radius:999px}
+.gal-arrow{position:absolute;top:50%;transform:translateY(-50%);width:42px;height:42px;border-radius:50%;border:0;background:#fffffff0;font-size:1.6rem;cursor:pointer;color:var(--p)}
+.gal-arrow.l{left:10px}.gal-arrow.r{right:10px}
+.gal-cap{margin:8px 2px;font-size:.92rem}
+.gal-thumbs{display:flex;gap:8px;overflow-x:auto}
+.gal-thumbs button{flex:0 0 auto;width:96px;height:64px;padding:0;border:2px solid transparent;border-radius:8px;overflow:hidden;cursor:pointer;opacity:.7}
+.gal-thumbs button.on{border-color:var(--p);opacity:1}
+.gal-thumbs img{width:100%;height:100%;object-fit:cover}
 .incl ul{padding-left:0;list-style:none;display:grid;gap:6px}
 .incl .ticks li::before{content:"✓ ";color:#15803d;font-weight:700}
 .incl .crosses li::before{content:"+ ";color:#b45309;font-weight:700}
