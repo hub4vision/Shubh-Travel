@@ -1,66 +1,58 @@
 [
  {
   "file": "dzire-1.jpg",
-  "caption": "Commercial taxi (yellow plate)",
-  "author": "Sbb1413",
-  "license": "CC BY 4.0",
-  "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:AC_Taxi_(25_February_2024).jpg"
+  "caption": "2026 Dzire – front (Arctic White)",
+  "author": "Haysnawri10",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:2026_Suzuki_Dzire_GL_in_Arctic_White_Pearl_01.jpg"
  },
  {
-  "file": "dzire-6.jpg",
-  "caption": "Latest Dzire (2025–26) – front",
+  "file": "dzire-2.jpg",
+  "caption": "2026 Dzire – rear and boot",
+  "author": "Haysnawri10",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:2026_Suzuki_Dzire_GL_in_Arctic_White_Pearl_02.jpg"
+ },
+ {
+  "file": "dzire-3.jpg",
+  "caption": "New Dzire – side",
   "author": "Ethan Llamas",
   "license": "CC BY-SA 4.0",
   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:MIAS_2025_-_All-new_Suzuki_Dzire_Hybrid_01.jpg"
- },
- {
-  "file": "dzire-7.jpg",
-  "caption": "Latest Dzire (2024–26) – side",
-  "author": "Ethan Llamas",
-  "license": "CC BY-SA 4.0",
-  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:Suzuki_Dzire_1.2_GL%2B_2024.jpg"
- },
- {
-  "file": "dzire-8.jpg",
-  "caption": "Latest Dzire (2025–26) – rear",
-  "author": "Ethan Llamas",
-  "license": "CC BY-SA 4.0",
-  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:MIAS_2025_-_All-new_Suzuki_Dzire_Hybrid_04.jpg"
- },
- {
-  "file": "dzire-5.jpg",
-  "caption": "Latest Dzire (4th generation, 2024–26) – front",
-  "author": "Sant1207ug",
-  "license": "CC BY-SA 4.0",
-  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:Suzuki_Dzire_2024_ZXI%2B.jpg"
+  "source": "https://commons.wikimedia.org/wiki/File:Suzuki_Dzire_II_1.2_GLX_Hybrid_Arctic_White_Pearl.jpg"
  },
  {
   "file": "dzire-4.jpg",
-  "caption": "Dashboard and cabin (latest model)",
+  "caption": "New Dzire – front (Magma Grey)",
+  "author": "Ethan Llamas",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Suzuki_Dzire_II_1.2_GLX_Hybrid_Magma_Gray_Metallic_01.jpg"
+ },
+ {
+  "file": "dzire-5.jpg",
+  "caption": "New Dzire – rear (Magma Grey)",
+  "author": "Ethan Llamas",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:Suzuki_Dzire_II_1.2_GLX_Hybrid_Magma_Gray_Metallic_02.jpg"
+ },
+ {
+  "file": "dzire-6.jpg",
+  "caption": "New Dzire – dashboard and cabin",
   "author": "Ethan Llamas",
   "license": "CC BY-SA 4.0",
   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
   "source": "https://commons.wikimedia.org/wiki/File:MIAS_2025_-_All-new_Suzuki_Dzire_Hybrid_05.jpg"
  },
  {
-  "file": "dzire-2.jpg",
-  "caption": "Previous model – front",
-  "author": "Biswarup Ganguly",
-  "license": "CC BY 3.0",
-  "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
-  "source": "https://commons.wikimedia.org/wiki/File:Maruti_Suzuki_Dzire_VXi_VVT.JPG"
- },
- {
-  "file": "dzire-3.jpg",
-  "caption": "Previous model – rear and boot",
-  "author": "Biswarup Ganguly",
-  "license": "CC BY 3.0",
-  "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
-  "source": "https://commons.wikimedia.org/wiki/File:Maruti_Suzuki_Dzire_VXi_VVT_(rear).JPG"
+  "file": "dzire-7.jpg",
+  "caption": "Commercial taxi with yellow plate (previous model)",
+  "author": "Sbb1413",
+  "license": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+  "source": "https://commons.wikimedia.org/wiki/File:AC_Taxi_(25_February_2024).jpg"
  }
 ]

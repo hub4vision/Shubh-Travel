@@ -39,7 +39,7 @@ export function renderBook(main, params) {
     <div class="book-layout">
       <div id="stepBody"></div>
       <aside class="sticky" id="side">
-        <a class="card car-mini" href="#/fleet"><img src="/img/car/dzire-1.jpg" alt="Maruti Suzuki Dzire commercial cab"><div><b>${esc(state.config.car.name)}</b><span class="small muted">AC · ${state.config.rateCard.seats} seats · ${state.config.car.luggage.large} large + ${state.config.car.luggage.small} small bags · GPS · Dashcam</span></div></a>
+        <a class="card car-mini" href="#/fleet"><img src="/img/car/dzire-1.jpg" alt="Maruti Suzuki Dzire – new model"><div><b>${esc(state.config.car.name)}</b><span class="small muted">AC · ${state.config.rateCard.seats} seats · ${state.config.car.luggage.large} large + ${state.config.car.luggage.small} small bags · GPS · Dashcam</span></div></a>
         <div class="card"><div id="map" class="map"></div><div id="routeInfo" class="small muted mt"></div></div>
         <div class="card" id="farePanel"><h3>Fare estimate</h3><p class="muted small mt">Choose pickup, drop and time to see your fare.</p></div>
       </aside>

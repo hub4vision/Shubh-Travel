@@ -23,7 +23,7 @@ _Last updated: 23 Nov 2026 · keep this file current after every change (see CLA
 | Messaging | WhatsApp free mode (one-tap wa.me) + Meta Cloud API ready; SMS/email fallbacks | ✅ Free mode |
 | Help chat | Automatic answers from site data (English, Hinglish, Hindi words); **voice questions** 🎤 (English / हिं) with spoken answers; 📞 Call button and call offer when it can't answer | ✅ Live |
 | Website | Home fare form with tabs (One way · Round trip · Airport · Hourly); on phones the form sits higher and floating buttons don't cover it; login page explains why; helpful 404 | ✅ Live |
-| Website | Popular route photo slider + gallery (free-licence photos), included/excluded box, floating Call/WhatsApp, automatic help chat, real Dzire photos (commercial taxi + latest 2024–26 model), centred header | ✅ Live |
+| Website | Popular route photo slider + gallery (free-licence photos), included/excluded box, floating Call/WhatsApp, automatic help chat, real Dzire photos (2026 model main photo, new-model gallery, commercial taxi), centred header | ✅ Live |
 | Docs | Corporate contract draft (Claude Doc), project & security report artifact | ✅ Draft |
 
 ## 2. Open items (need the owner)
@@ -62,6 +62,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 23 Nov 2026 | Car photos: 2026 Dzire (Arctic White) is the main photo; new-model gallery; previous-model photos removed except the yellow-plate taxi |
 | 23 Nov 2026 | Chose Hostinger (domain + VPS); server setup/update scripts and HOSTING.md guide prepared |
 | 23 Nov 2026 | Airport tab with fixed fares; voice chat + call; home form tabs; saved ID + no second OTP for logged-in customers; mobile layout fixes; login/404 pages; site-wide review (no script errors on 14 routes) |
 | 22 Nov 2026 | Real Dzire photos, Our Car gallery, full-width Corporate page, automatic help chat, new footer, project docs/skills saved |
