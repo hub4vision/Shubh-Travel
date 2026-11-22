@@ -53,7 +53,7 @@ module.exports = {
     email: env.BUSINESS_EMAIL || 'bookings@shubhtravel.example',
     address: env.BUSINESS_ADDRESS || 'New Delhi, Delhi NCR, India',
     gstin: env.BUSINESS_GSTIN || '07XXXXX0000X1ZX',
-    upiId: env.UPI_ID || 'shubhtravel@upi',
+    upiId: env.UPI_ID || 'paytmqr2810050501011lfpysgv0wte@paytm', // Paytm merchant QR (from the owner's QR code)
     upiName: env.UPI_NAME || 'Shubh-Travel',
     serviceArea: 'Delhi NCR',
   },
