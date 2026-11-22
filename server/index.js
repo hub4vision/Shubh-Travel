@@ -58,13 +58,30 @@ const STATUS_LABELS = {
   confirmed: 'Confirmed', assigned: 'Cab & driver assigned', on_trip: 'Trip in progress', completed: 'Trip completed', cancelled: 'Cancelled',
 };
 
-// GST place of supply for passenger transport: a GST-registered company → the company's state (GSTIN state code);
-// an individual → where the passenger boards. (CA to confirm.)
-function placeOfSupply(b, company) {
-  if (company?.gstin && /^\d{2}/.test(company.gstin) && /^\d{2}/.test(cfg.business.gstin)) return company.gstin.slice(0, 2) === cfg.business.gstin.slice(0, 2) ? 'intra' : 'inter';
-  const outsideDelhi = /noida|ghaziabad|gurugram|gurgaon|faridabad|manesar|sonipat|meerut|indirapuram|ballabgarh|jewar|agra|jaipur|haridwar|rishikesh|mathura|chandigarh/i;
-  return outsideDelhi.test(b.pickup_name) ? 'inter' : 'intra';
+// GST state codes (first 2 digits of a GSTIN)
+const GST_STATES = { '01': 'Jammu & Kashmir', '02': 'Himachal Pradesh', '03': 'Punjab', '04': 'Chandigarh', '05': 'Uttarakhand', '06': 'Haryana', '07': 'Delhi', '08': 'Rajasthan', '09': 'Uttar Pradesh', '10': 'Bihar',
+  '11': 'Sikkim', '12': 'Arunachal Pradesh', '13': 'Nagaland', '14': 'Manipur', '15': 'Mizoram', '16': 'Tripura', '17': 'Meghalaya', '18': 'Assam', '19': 'West Bengal', '20': 'Jharkhand', '21': 'Odisha',
+  '22': 'Chhattisgarh', '23': 'Madhya Pradesh', '24': 'Gujarat', '26': 'Dadra & Nagar Haveli and Daman & Diu', '27': 'Maharashtra', '29': 'Karnataka', '30': 'Goa', '31': 'Lakshadweep', '32': 'Kerala',
+  '33': 'Tamil Nadu', '34': 'Puducherry', '35': 'Andaman & Nicobar Islands', '36': 'Telangana', '37': 'Andhra Pradesh', '38': 'Ladakh' };
+const supplierState = () => GST_STATES[String(cfg.business.gstin).slice(0, 2)] || 'Delhi';
+// State where the passenger boards (pickup is always inside Delhi NCR)
+function pickupState(b) {
+  const n = String(b.pickup_name || '');
+  if (/noida|ghaziabad|indirapuram|vaishali|kaushambi|meerut|jewar|hapur|bulandshahr|gaur city|crossing republik/i.test(n)) return 'Uttar Pradesh';
+  if (/gurugram|gurgaon|faridabad|manesar|sonipat|sonepat|ballabgarh|bahadurgarh|palwal|rewari|panipat|jhajjar/i.test(n)) return 'Haryana';
+  if (/alwar|bhiwadi|neemrana/i.test(n)) return 'Rajasthan';
+  return 'Delhi';
 }
+// GST place of supply for passenger transport: a GST-registered company → the company's state (from its GSTIN);
+// an individual → the state where the passenger boards. Same state as ours → CGST + SGST, else IGST. (CA to confirm.)
+function placeOfSupply(b, company) {
+  const state = company?.gstin && GST_STATES[company.gstin.slice(0, 2)] ? GST_STATES[company.gstin.slice(0, 2)] : pickupState(b);
+  return { state, inter: state !== supplierState() };
+}
+// SAC (service code) shown on the invoice. CA to confirm the codes for your registration.
+const sacFor = (b) => (b.trip_type === 'rental'
+  ? { code: '996601', desc: 'Rental services of road vehicles (car) with operator' }
+  : { code: '996412', desc: 'Taxi services including radio-taxi & other similar services' });
 
 function serialize(b, { admin = false } = {}) {
   const v = b.vehicle_id ? db.prepare('SELECT * FROM vehicles WHERE id = ?').get(b.vehicle_id) : null;
@@ -602,13 +619,28 @@ app.get('/api/bookings/:id/invoice', (req, res) => {
   if (!b.invoice_no) throw bad('Invoice is issued after payment is confirmed');
   const fare = J(b.fare_json, {});
   const company = b.company_id ? db.prepare('SELECT name, gstin, address, state, email FROM companies WHERE id = ?').get(b.company_id) : null;
-  const inter = placeOfSupply(b, company) === 'inter';
-  const taxSplit = (f) => (inter ? [{ label: `IGST @ ${f.gstPct}%`, amount: f.gst }]
-    : [{ label: `CGST @ ${f.gstPct / 2}%`, amount: Math.round(f.gst * 50) / 100 }, { label: `SGST @ ${f.gstPct / 2}%`, amount: Math.round(f.gst * 50) / 100 }]);
+  const pos = placeOfSupply(b, company);
+  const inter = pos.inter;
+  // All three tax lines are shown (the unused one at 0%), like standard ride invoices
+  const taxSplit = (f) => {
+    const half = Math.round(f.gst * 50) / 100;
+    return [
+      { label: `CGST (${inter ? 0 : f.gstPct / 2}%)`, amount: inter ? 0 : half },
+      { label: `SGST (${inter ? 0 : f.gstPct / 2}%)`, amount: inter ? 0 : half },
+      { label: `IGST (${inter ? f.gstPct : 0}%)`, amount: inter ? f.gst : 0 },
+    ];
+  };
   const ex = b.extra_invoice_no ? J(b.extra_json, null) : null;
+  const start = b.trip_started_at ? Date.parse(b.trip_started_at) : null;
+  const trail = b.vehicle_id && start && b.trip_ended_at ? trackData(b.vehicle_id, start).trail.filter((p) => p[2] <= Date.parse(b.trip_ended_at)) : [];
+  const step = Math.max(1, Math.ceil(trail.length / 300));
+  const sac = sacFor(b);
   res.json({
     business: cfg.business, invoiceNo: b.invoice_no, invoiceAt: b.invoice_at, booking: serialize(b, { admin: isAdmin(req) }),
-    sac: '996412', // Local passenger transport by motor vehicle on hire / rent-a-cab
+    sac: sac.code, sacDesc: sac.desc, supplierState: supplierState(), placeOfSupply: pos.state,
+    // Ride receipt: actual distance (GPS) and duration when the trip is completed, else the planned values
+    ride: { startedAt: b.trip_started_at, endedAt: b.trip_ended_at, km: b.actual_km ?? b.distance_km, minutes: b.actual_hours != null ? Math.round(b.actual_hours * 60) : Math.round(b.duration_min), actual: b.actual_km != null,
+      path: trail.filter((_, i) => i % step === 0).map((p) => [p[0], p[1]]) },
     buyer: company ? { type: 'company', ...company } : { type: 'individual', name: b.customer_name },
     tax: taxSplit(fare),
     // Supplementary invoice for rental extra km / hours
@@ -750,6 +782,31 @@ app.post('/api/admin/bookings/:id/send-live', requireAdmin, wrap(async (req, res
   const r = await sendLiveLink(b.id, who(req), req);
   res.json({ ok: true, url: r.url, recipients: r.recipients });
 }));
+
+// After the trip: email the customer a ride receipt (payment summary) with the link to the GST invoice
+async function sendRideReceipt(id, req) {
+  const b = getBooking(id);
+  if (!V.validEmail(b.email)) return;
+  const f = J(b.fare_json, {});
+  const exTotal = b.extra_status && b.extra_status !== 'none' ? b.extra_total : 0;
+  const mins = b.actual_hours != null ? Math.round(b.actual_hours * 60) : Math.round(b.duration_min);
+  const km = (b.actual_km ?? b.distance_km ?? 0).toFixed(2);
+  const paid = b.billing === 'company' ? 'Company account (monthly statement)' : (b.payment_method || 'UPI');
+  const text = [
+    `${cfg.business.name} – Payment Summary`, '',
+    `Ride ID: ${b.id}`, `Time of ride: ${istTime(b.trip_started_at || b.pickup_at)}`, `Total: ₹${(f.total + exTotal).toFixed(2)}`,
+    `Distance: ${km} km · Duration: ${mins} mins`, '',
+    `From: ${b.pickup_name}`, `To: ${b.trip_type === 'rental' && b.drop_name === b.pickup_name ? 'Local use within Delhi NCR' : b.drop_name}`, '',
+    'Bill details',
+    `${b.trip_type === 'rental' ? `Rental charge (${f.packageLabel})` : 'Ride charge'}: ₹${Number(f.total).toFixed(2)}`,
+    exTotal ? `Extra km / hours: ₹${Number(exTotal).toFixed(2)}${b.extra_status === 'due' ? ' (due)' : ''}` : null,
+    `Total amount (inclusive of taxes): ₹${(f.total + exTotal).toFixed(2)}`, '',
+    `You paid using: ${paid}`, '',
+    `GST tax invoice: ${baseUrl(req)}/#/invoice/${b.id}`, '', `Thank you for riding with ${cfg.business.name}.`,
+  ].filter((l) => l !== null).join('\n');
+  await sendEmail(b.email, `${cfg.business.name} ride receipt – ${b.id}`, text);
+  logEvent(b.id, 'receipt', 'Ride receipt with invoice link emailed to the customer', 'system');
+}
 
 // Free WhatsApp: rides whose live link is due now (pickup within 20 min, or on trip) and not yet shared by the owner
 // from their own WhatsApp. The dashboard shows one-tap "Send on WhatsApp" buttons (wa.me) for each recipient.
@@ -1083,9 +1140,14 @@ app.post('/api/admin/bookings/:id/status', requireAdmin, (req, res) => {
         logEvent(b.id, 'trip_end', `Rental completed – ${ex.actualKm} km, ${ex.actualHours} h used${ex.total ? `; extra charges ₹${ex.total}${company ? ` billed to company (invoice ${inv})` : ' due'}` : '; no extra charges'}`, who(req));
       });
     } else {
-      db.prepare("UPDATE bookings SET status='completed', trip_ended_at=? WHERE id=?").run(endedAt, b.id);
-      logEvent(b.id, 'trip_end', 'Trip completed – passenger dropped', who(req));
+      // Record the actual distance (car GPS between start and end) and duration, shown on the invoice like a ride receipt
+      const start = b.trip_started_at ? Date.parse(b.trip_started_at) : null;
+      const gpsKm = b.vehicle_id && start ? trackData(b.vehicle_id, start).trailKm : null;
+      const hrs = start ? Math.round(((Date.parse(endedAt) - start) / 3600000) * 100) / 100 : null;
+      db.prepare("UPDATE bookings SET status='completed', trip_ended_at=?, actual_km=?, actual_hours=? WHERE id=?").run(endedAt, gpsKm || null, hrs, b.id);
+      logEvent(b.id, 'trip_end', `Trip completed – passenger dropped${gpsKm ? ` (${gpsKm} km by GPS` : ''}${hrs != null ? `${gpsKm ? ', ' : ' ('}${Math.round(hrs * 60)} min)` : gpsKm ? ')' : ''}`, who(req));
     }
+    sendRideReceipt(b.id, req).catch((e) => console.error('Ride receipt email failed', e.message));
   } else {
     db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);
     logEvent(b.id, 'cancelled', 'Cancelled by office' + (req.body.reason ? `: ${String(req.body.reason).slice(0, 200)}` : ''), who(req));

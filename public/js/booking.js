@@ -245,7 +245,7 @@ function stepContact(el) {
       <label class="f">Upload ID (optional)<input id="idf" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"><span class="hint">JPG/PNG/PDF up to 2.5 MB – speeds up verification</span></label>
     </div>
     <label class="f mt">Notes for driver (optional)<textarea id="nt" maxlength="500" placeholder="Flight no., landmark, child seat request…">${esc(bk.notes)}</textarea></label>
-    <label class="row small mt" style="align-items:flex-start;gap:8px"><input type="checkbox" id="agree" style="width:auto;min-height:auto;margin-top:3px"> <span>I confirm the details are correct and agree that Shubh-Travel may store my ID & trip details for passenger safety and invoicing. ID numbers are stored encrypted.</span></label>
+    <label class="small mt consent"><input type="checkbox" id="agree"> <span>I confirm the details are correct and agree that Shubh-Travel may store my ID & trip details for passenger safety and invoicing. ID numbers are stored encrypted.</span></label>
     <div id="billBox"></div>
     <div class="alert err" id="cErr" hidden></div>
     <div class="row mt"><button class="btn btn-ghost" id="back">← Back</button><button class="btn" data-next>Send OTP & Book</button></div></div>`;

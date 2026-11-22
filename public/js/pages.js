@@ -269,34 +269,83 @@ export async function renderInvoice(main, id) {
   let v;
   try { v = await api(`/api/bookings/${id}/invoice`, { admin }); }
   catch (e) { if (e.status === 401 && !admin) { location.hash = `#/login?next=/invoice/${encodeURIComponent(id)}`; return; } main.innerHTML = `<div class="wrap"><div class="alert err">${esc(e.message)}</div><a href="#/booking/${esc(id)}">Back to booking</a></div>`; return; }
-  const b = v.booking, f = b.fare, biz = v.business;
+  const b = v.booking, f = b.fare, biz = v.business, ex = v.extra;
+  const dropName = b.rental && b.drop.name === b.pickup.name ? 'Local use within Delhi NCR (return to pickup)' : b.drop.name;
+  const exTotal = ex && ex.status !== 'none' ? ex.total : 0;
+  const grand = f.total + exTotal;
+  const company = v.buyer?.type === 'company';
+  const payLabel = company ? 'Company account (monthly statement)' : (b.payment.method || 'UPI');
+  const kv = (rows) => `<dl class="inv-kv">${rows.filter(Boolean).map(([k, val]) => `<dt>${k}</dt><dd>${val}</dd>`).join('')}</dl>`;
+  const billRows = (lines, sub, tax, round, total) => `<table class="inv-bill"><tbody>
+      ${lines.map((l) => `<tr><td>${esc(l.label)}${l.note ? `<br><span class="small muted">${esc(l.note)}</span>` : ''}</td><td class="r">${inr(l.amount)}</td></tr>`).join('')}
+      <tr class="sep"><td>Taxable value</td><td class="r">${inr(sub)}</td></tr>
+      ${tax.map((t) => `<tr><td>${esc(t.label)}</td><td class="r">${inr(t.amount)}</td></tr>`).join('')}
+      ${round ? `<tr><td>Round off</td><td class="r">${inr(round)}</td></tr>` : ''}
+      <tr class="tot"><td>Total amount<br><span class="small muted">(Inclusive of taxes)</span></td><td class="r">${inr(total)}</td></tr></tbody></table>`;
   main.innerHTML = `<div class="wrap">
     <div class="row between no-print mb"><a href="#/booking/${esc(id)}">← Back to booking</a><button class="btn btn-sm" id="printBtn">🖨️ Print / Save as PDF</button></div>
-    <div class="invoice">
-      <div class="inv-head"><div><h1>${esc(biz.name)}</h1><p class="small">${esc(biz.address)}<br>GSTIN: ${esc(biz.gstin)}<br>${esc(biz.phone)} · ${esc(biz.email)}</p></div>
-        <div style="text-align:right"><h2 style="color:var(--p)">TAX INVOICE</h2><p class="small">Invoice No: <b>${esc(v.invoiceNo)}</b><br>Date: ${esc(fmtD(v.invoiceAt))}<br>Booking: ${esc(b.id)}<br>SAC: ${esc(v.sac)}</p></div></div>
-      <div class="grid g2 mt"><div><b>Billed to</b><p class="small">${v.buyer?.type === 'company' ? `<b>${esc(v.buyer.name)}</b><br>${v.buyer.gstin ? `GSTIN: ${esc(v.buyer.gstin)}<br>` : ''}${esc(v.buyer.address || '')}${v.buyer.state ? `, ${esc(v.buyer.state)}` : ''}<br>Traveller: ${esc(b.customer.name)}` : `${esc(b.customer.name)}<br>${esc(b.customer.phone)}<br>${esc(b.customer.email)}<br>${esc(b.customer.idLabel)}: ${esc(b.customer.idMasked)}`}</p></div>
-        <div><b>Trip</b><p class="small">${esc(b.fare.carName)}${b.vehicle ? ' · ' + esc(b.vehicle.number) : ''}<br>From: ${esc(b.pickup.name)}<br>To: ${b.rental && b.drop.name === b.pickup.name ? 'Local use within Delhi NCR (return to pickup)' : esc(b.drop.name)}<br>Pickup: ${esc(fmtDT(b.pickupAt))}<br>${b.rental ? `Hourly rental: ${esc(b.rental.label)}` : `${f.totalKm} km · ${b.tripType === 'roundtrip' ? `Round trip (${b.days} day)` : 'One way'}`} · ${b.passengers.length} passenger(s)</p></div></div>
-      <table><thead><tr><th>#</th><th>Description</th><th class="r">Amount</th></tr></thead><tbody>
-        ${f.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.label)}${l.note ? `<br><span class="small muted">${esc(l.note)}</span>` : ''}</td><td class="r">${inr(l.amount)}</td></tr>`).join('')}
-        <tr><td></td><th>Taxable value</th><th class="r">${inr(f.subtotal)}</th></tr>
-        ${v.tax.map((t) => `<tr><td></td><td>${esc(t.label)}</td><td class="r">${inr(t.amount)}</td></tr>`).join('')}
-        ${f.roundOff ? `<tr><td></td><td>Round off</td><td class="r">${inr(f.roundOff)}</td></tr>` : ''}
-        <tr><td></td><th>Total</th><th class="r">${inr(f.total)}</th></tr></tbody></table>
-      <p class="small mt">${b.billing === 'company' ? 'Billed to company account – payable as per the monthly statement.' : `Paid via ${esc(b.payment.method || 'UPI')}${b.payment.ref ? ` (Ref: ${esc(b.payment.ref)})` : ''} on ${b.payment.paidAt ? esc(fmtD(b.payment.paidAt)) : '-'}.`} Tolls, parking and state taxes, if any, are extra at actuals.</p>
-      <p class="small muted mt">GST on passenger transport by motor cab charged @ ${f.gstPct}% (input tax credit not availed). This is a computer-generated invoice and does not require a signature.</p>
-    </div>
-    ${v.extra ? `<div class="invoice mt2">
-      <div class="inv-head"><div><h1>${esc(biz.name)}</h1><p class="small">GSTIN: ${esc(biz.gstin)}</p></div>
-        <div style="text-align:right"><h2 style="color:var(--p)">TAX INVOICE – RENTAL EXTRAS</h2><p class="small">Invoice No: <b>${esc(v.extra.invoiceNo)}</b><br>Date: ${esc(fmtD(v.extra.invoiceAt))}<br>Booking: ${esc(b.id)} (original invoice ${esc(v.invoiceNo)})<br>SAC: ${esc(v.sac)}</p></div></div>
-      <p class="small mt">Billed to: ${v.buyer?.type === 'company' ? `<b>${esc(v.buyer.name)}</b>${v.buyer.gstin ? ` (GSTIN ${esc(v.buyer.gstin)})` : ''}` : esc(b.customer.name)} · Usage: ${b.rental.actualKm} km, ${b.rental.actualHours} h against ${esc(b.rental.label)}</p>
-      <table><thead><tr><th>#</th><th>Description</th><th class="r">Amount</th></tr></thead><tbody>
-        ${v.extra.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.label)}<br><span class="small muted">${esc(l.note)}</span></td><td class="r">${inr(l.amount)}</td></tr>`).join('')}
-        <tr><td></td><th>Taxable value</th><th class="r">${inr(v.extra.subtotal)}</th></tr>
-        ${v.extra.tax.map((t) => `<tr><td></td><td>${esc(t.label)}</td><td class="r">${inr(t.amount)}</td></tr>`).join('')}
-        ${v.extra.roundOff ? `<tr><td></td><td>Round off</td><td class="r">${inr(v.extra.roundOff)}</td></tr>` : ''}
-        <tr><td></td><th>Total</th><th class="r">${inr(v.extra.total)}</th></tr></tbody></table>
-      <p class="small mt">${v.extra.status === 'billed' ? 'Billed to company account – payable as per the monthly statement.' : 'Received with thanks.'}</p></div>` : ''}
+
+    <section class="invoice">
+      <div class="inv-head"><h2>Payment Summary</h2><b class="inv-brand">${esc(biz.name)}</b></div>
+      ${kv([['Ride ID', `<b>${esc(b.id)}</b>`], ['Time of ride', esc(fmtDT(v.ride.startedAt || b.pickupAt))]])}
+      <div class="inv-total"><span>Total</span><b>${inr(grand)}</b></div>
+      <div class="inv-route">
+        <div id="invmap" class="inv-map"></div>
+        <div class="inv-dist"><div><b>${Number(v.ride.km).toFixed(2)} km</b><span>Distance${v.ride.actual ? '' : ' (planned)'}</span></div>
+          <div><b>${v.ride.minutes} min${v.ride.minutes === 1 ? "" : "s"}</b><span>Duration${v.ride.actual ? '' : ' (planned)'}</span></div></div>
+      </div>
+      <ul class="inv-addr"><li><i class="dot g"></i>${esc(b.pickup.name)}</li><li><i class="dot r"></i>${esc(dropName)}</li></ul>
+      <h3 class="mt">Bill details</h3>
+      <table class="inv-bill"><tbody>
+        <tr><td>${b.rental ? `Rental charge – ${esc(b.rental.label)}` : 'Ride charge'}</td><td class="r">${inr(f.total)}</td></tr>
+        ${exTotal ? `<tr><td>Extra km / hours (supplementary invoice ${esc(ex.invoiceNo)})</td><td class="r">${inr(exTotal)}</td></tr>` : ''}
+        <tr class="tot"><td>Total amount<br><span class="small muted">(Inclusive of taxes)</span></td><td class="r">${inr(grand)}</td></tr></tbody></table>
+      <h3 class="mt">${company ? 'Billed to' : 'You paid using'}</h3>
+      <table class="inv-bill"><tbody><tr><td>${esc(payLabel)}${b.payment.ref ? ` <span class="small muted">(Ref ${esc(b.payment.ref)})</span>` : ''}${b.payment.paidAt && !company ? `<br><span class="small muted">${esc(fmtDT(b.payment.paidAt))}</span>` : ''}</td><td class="r">${inr(grand)}</td></tr></tbody></table>
+    </section>
+
+    <section class="invoice mt2 inv-page">
+      <div class="inv-head"><div><h2>Tax Invoice</h2><span class="small muted">${esc(b.id)}</span></div><b class="inv-brand">${esc(biz.name)}</b></div>
+      ${kv([
+        ['Invoice no.', `<b>${esc(v.invoiceNo)}</b>`],
+        ['Invoice date', esc(fmtDT(v.invoiceAt))],
+        ['Supplier', `${esc(biz.name)}<br><span class="small muted">${esc(biz.address)}</span>`],
+        ['State', esc(v.supplierState)],
+        ['Tax category', `${esc(v.sacDesc)} (${esc(v.sac)})`],
+        ['Place of supply', esc(v.placeOfSupply)],
+        ['GST number', esc(biz.gstin)],
+        b.vehicle && ['Vehicle number', esc(b.vehicle.number)],
+        b.vehicle?.driverName && ['Driver name', esc(b.vehicle.driverName)],
+      ])}
+      <hr class="inv-hr">
+      ${kv([
+        company ? ['Customer (company)', `<b>${esc(v.buyer.name)}</b>${v.buyer.gstin ? `<br>GSTIN ${esc(v.buyer.gstin)}` : ''}${v.buyer.address ? `<br><span class="small muted">${esc(v.buyer.address)}${v.buyer.state ? `, ${esc(v.buyer.state)}` : ''}</span>` : ''}`] : ['Customer name', esc(b.customer.name)],
+        company && ['Traveller', esc(b.customer.name)],
+        ['Customer pick-up address', esc(b.pickup.name)],
+        ['Trip', `${esc(f.carName)} · ${b.rental ? `Hourly rental ${esc(b.rental.label)}` : `${b.tripType === 'roundtrip' ? `Round trip (${b.days} day)` : 'One way'} to ${esc(dropName)}`} · ${b.passengers.length} passenger(s)`],
+      ])}
+      <h3 class="mt">Bill details</h3>
+      ${billRows(f.lines, f.subtotal, v.tax, f.roundOff, f.total)}
+      <p class="small mt">${company ? 'Billed to company account – payable as per the monthly statement.' : `Paid via ${esc(payLabel)}${b.payment.ref ? ` (Ref: ${esc(b.payment.ref)})` : ''}${b.payment.paidAt ? ` on ${esc(fmtD(b.payment.paidAt))}` : ''}.`} Tolls, parking and state taxes, if any, are extra at actuals.</p>
+      <p class="small muted mt center">GST on passenger transport charged @ ${f.gstPct}% (input tax credit not availed). This is a system-generated invoice and does not require a signature.</p>
+    </section>
+
+    ${ex ? `<section class="invoice mt2 inv-page">
+      <div class="inv-head"><div><h2>Tax Invoice – Rental extras</h2><span class="small muted">${esc(b.id)} · original invoice ${esc(v.invoiceNo)}</span></div><b class="inv-brand">${esc(biz.name)}</b></div>
+      ${kv([['Invoice no.', `<b>${esc(ex.invoiceNo)}</b>`], ['Invoice date', esc(fmtDT(ex.invoiceAt))], ['State', esc(v.supplierState)], ['Tax category', `${esc(v.sacDesc)} (${esc(v.sac)})`], ['Place of supply', esc(v.placeOfSupply)], ['GST number', esc(biz.gstin)],
+        ['Customer', company ? `<b>${esc(v.buyer.name)}</b>${v.buyer.gstin ? ` (GSTIN ${esc(v.buyer.gstin)})` : ''}` : esc(b.customer.name)], ['Usage', `${b.rental.actualKm} km, ${b.rental.actualHours} h against ${esc(b.rental.label)}`]])}
+      <h3 class="mt">Bill details</h3>
+      ${billRows(ex.lines, ex.subtotal, ex.tax, ex.roundOff, ex.total)}
+      <p class="small mt">${ex.status === 'billed' ? 'Billed to company account – payable as per the monthly statement.' : 'Received with thanks.'}</p></section>` : ''}
     </div>`;
+  // Route map: the car's actual GPS path when available, otherwise the planned route
+  const m = makeMap($('#invmap'), { scroll: false });
+  if (m) {
+    const lay = [L.marker([b.pickup.lat, b.pickup.lng], { icon: icons.pickup() }).addTo(m)];
+    if (!(b.rental && b.drop.name === b.pickup.name)) lay.push(L.marker([b.drop.lat, b.drop.lng], { icon: icons.drop() }).addTo(m));
+    const path = v.ride.path?.length > 1 ? v.ride.path : b.route?.geometry || [];
+    if (path.length > 1) lay.push(L.polyline(path, { color: v.ride.path?.length > 1 ? '#0f9d58' : '#3b1fd1', weight: 4 }).addTo(m));
+    fitAll(m, lay);
+  }
   $('#printBtn').onclick = () => window.print();
 }
