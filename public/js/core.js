@@ -135,3 +135,72 @@ export function toLocalInput(d) {
 }
 // Treat datetime-local input as IST regardless of device timezone
 export const fromLocalInput = (v) => (v ? new Date(v + ':00+05:30').toISOString() : '');
+
+// ---------- Date & time picker (inline, IST) ----------
+// A clear calendar + time grid that is part of the page (not a browser popup), so it stays open until "Done"
+// – e.g. while the user takes a screenshot. Value format matches datetime-local: "YYYY-MM-DDTHH:mm" in IST.
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export function dateTimePicker(host, { value, onChange, minMinutes = 30, maxDays = 90, label = 'Pickup date & time' }) {
+  const lim = () => ({ min: toLocalInput(new Date(Date.now() + minMinutes * 60000)), max: toLocalInput(new Date(Date.now() + maxDays * 864e5)) });
+  const roundUp = (v) => { // to the next 15-minute slot
+    const [d, t] = v.split('T'); let [h, m] = t.split(':').map(Number); m = Math.ceil(m / 15) * 15; if (m === 60) { m = 0; h += 1; }
+    if (h === 24) { const n = new Date(Date.UTC(...d.split('-').map((x, i) => Number(x) - (i === 1 ? 1 : 0))) + 864e5).toISOString().slice(0, 10); return `${n}T00:00`; }
+    return `${d}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  };
+  let val = roundUp(value && value >= lim().min ? value : lim().min);
+  let view = val.slice(0, 7); // YYYY-MM shown in calendar
+  let open = false;
+  const pad = (n) => String(n).padStart(2, '0');
+  const fmt = (v) => new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(fromLocalInput(v)));
+  const fmtTime = (v) => new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(fromLocalInput(v))).toUpperCase();
+  const ok = (v) => { const l = lim(); return v >= l.min && v <= l.max; };
+  const set = (v) => { val = v; if (ok(v)) onChange?.(v); render(); };
+
+  function render() {
+    const l = lim();
+    const [y, mo] = view.split('-').map(Number);
+    const first = new Date(Date.UTC(y, mo - 1, 1)).getUTCDay();
+    const days = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+    const date = val.slice(0, 10), [hh, mm] = val.slice(11).split(':').map(Number);
+    const pm = hh >= 12, h12 = hh % 12 || 12;
+    const dayOk = (d) => `${y}-${pad(mo)}-${pad(d)}T23:59` >= l.min && `${y}-${pad(mo)}-${pad(d)}T00:00` <= l.max;
+    const at = (h24, m) => `${date}T${pad(h24)}:${pad(m)}`;
+    const to24 = (h, isPm) => (h % 12) + (isPm ? 12 : 0);
+    const canPrev = view > l.min.slice(0, 7), canNext = view < l.max.slice(0, 7);
+    host.innerHTML = `<div class="dtp">
+      <button type="button" class="dtp-field ${ok(val) ? '' : 'bad'}" aria-expanded="${open}" aria-label="${esc(label)}: ${esc(fmt(val))} ${esc(fmtTime(val))}. Change">
+        <span class="dtp-v"><span>📅 <b>${esc(fmt(val))}</b></span><span>🕒 <b>${esc(fmtTime(val))}</b> <small>IST</small></span></span><span class="dtp-chg">${open ? 'Close' : 'Change'}</span></button>
+      ${open ? `<div class="dtp-panel" role="group" aria-label="${esc(label)}">
+        <div class="dtp-cal">
+          <div class="dtp-head"><button type="button" data-nav="-1" ${canPrev ? '' : 'disabled'} aria-label="Previous month">‹</button><b>${MONTHS[mo - 1]} ${y}</b><button type="button" data-nav="1" ${canNext ? '' : 'disabled'} aria-label="Next month">›</button></div>
+          <div class="dtp-grid">${['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((d) => `<span class="dtp-wd">${d}</span>`).join('')}${'<span></span>'.repeat(first)}${Array.from({ length: days }, (_, i) => i + 1).map((d) => {
+            const ds = `${y}-${pad(mo)}-${pad(d)}`;
+            return `<button type="button" data-day="${ds}" class="${ds === date ? 'on' : ''} ${ds === l.min.slice(0, 10) ? 'today' : ''}" ${dayOk(d) ? '' : 'disabled'}>${d}</button>`;
+          }).join('')}</div>
+        </div>
+        <div class="dtp-time">
+          <div class="dtp-lbl">Hour</div>
+          <div class="dtp-hours">${Array.from({ length: 12 }, (_, i) => i + 1).map((h) => `<button type="button" data-h="${h}" class="${h === h12 ? 'on' : ''}" ${[0, 15, 30, 45].some((m) => ok(at(to24(h, pm), m))) ? '' : 'disabled'}>${h}</button>`).join('')}</div>
+          <div class="dtp-row"><div><div class="dtp-lbl">Minute</div><div class="dtp-mins">${[0, 15, 30, 45].map((m) => `<button type="button" data-m="${m}" class="${m === mm ? 'on' : ''}" ${ok(at(hh, m)) ? '' : 'disabled'}>:${pad(m)}</button>`).join('')}</div></div>
+            <div><div class="dtp-lbl">&nbsp;</div><div class="dtp-ampm"><button type="button" data-ap="am" class="${pm ? '' : 'on'}" ${[...Array(12).keys()].some((h) => [0, 15, 30, 45].some((m) => ok(at(h, m)))) ? '' : 'disabled'}>AM</button><button type="button" data-ap="pm" class="${pm ? 'on' : ''}" ${[...Array(12).keys()].some((h) => [0, 15, 30, 45].some((m) => ok(at(h + 12, m)))) ? '' : 'disabled'}>PM</button></div></div></div>
+        </div>
+        <div class="dtp-foot"><span>${ok(val) ? `Pickup: <b>${esc(fmt(val))}, ${esc(fmtTime(val))}</b>` : `<span class="dtp-err">Choose a time at least ${minMinutes} minutes from now</span>`}</span><button type="button" class="btn btn-sm" data-done ${ok(val) ? '' : 'disabled'}>Done</button></div>
+      </div>` : ''}</div>`;
+  }
+  host.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b || b.disabled) return;
+    e.preventDefault();
+    const [, mm] = val.slice(11).split(':').map(Number), hh = Number(val.slice(11, 13));
+    const date = val.slice(0, 10), pm = hh >= 12;
+    const best = (d, h) => { const opts = [mm, 0, 15, 30, 45].map((m) => `${d}T${pad(h)}:${pad(m)}`); return opts.find(ok) || opts[0]; };
+    if (b.classList.contains('dtp-field')) { open = !open; render(); }
+    else if (b.dataset.nav) { const [y, m] = view.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + Number(b.dataset.nav), 1)); view = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}`; render(); }
+    else if (b.dataset.day) { let v = best(b.dataset.day, hh); if (!ok(v)) v = roundUp(lim().min).slice(0, 10) === b.dataset.day ? roundUp(lim().min) : v; set(v); }
+    else if (b.dataset.h) { const h24 = (Number(b.dataset.h) % 12) + (pm ? 12 : 0); set(best(date, h24)); }
+    else if (b.dataset.m) set(`${date}T${pad(hh)}:${pad(Number(b.dataset.m))}`);
+    else if (b.dataset.ap) { const h24 = (hh % 12) + (b.dataset.ap === 'pm' ? 12 : 0); let v = best(date, h24); if (!ok(v)) v = [...Array(12).keys()].map((h) => best(date, h + (b.dataset.ap === 'pm' ? 12 : 0))).find(ok) || v; set(v); }
+    else if ('done' in b.dataset) { open = false; render(); }
+  });
+  render();
+  return { get value() { return val; }, get valid() { return ok(val); } };
+}

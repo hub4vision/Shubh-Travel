@@ -1,4 +1,4 @@
-import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, fmtD, fmtT, state, statusBadge, custUser } from './core.js';
+import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, fmtD, fmtT, state, statusBadge, custUser, dateTimePicker } from './core.js';
 import { prefillTrip } from './booking.js';
 
 const carSvg = `<svg viewBox="0 0 400 170" role="img" aria-label="Sedan illustration" style="width:100%;height:auto">
@@ -25,7 +25,7 @@ export function renderHome(main) {
       <div class="grid">
         <label class="f">Pickup<div class="ac"><input id="qf" autocomplete="off" placeholder="Airport, station, area…" required></div></label>
         <label class="f">Drop<div class="ac"><input id="qt" autocomplete="off" placeholder="Where to?" required></div></label>
-        <label class="f">Pickup date & time<input type="datetime-local" id="qw" required></label>
+        <div class="f"><span>Pickup date & time (IST)</span><div id="qw"></div></div>
         <button class="btn btn-block" type="submit">See fare & book →</button>
       </div>
       <p class="small muted mt">or call <a href="tel:${esc(c.business.phone)}">${esc(c.business.phone)}</a> to book by phone</p>
@@ -59,10 +59,11 @@ export function renderHome(main) {
   const q = { from: null, to: null };
   placeInput($('#qf'), (p) => (q.from = p));
   placeInput($('#qt'), (p) => (q.to = p));
-  const w = $('#qw'); w.value = toLocalInput(new Date(Date.now() + 2 * 3600000)); w.min = toLocalInput(new Date(Date.now() + 30 * 60000));
+  const w = dateTimePicker($('#qw'), { value: toLocalInput(new Date(Date.now() + 2 * 3600000)), label: 'Pickup date & time' });
   $('#quick').onsubmit = (e) => {
     e.preventDefault();
     if (!q.from || !q.to) return toast('Pick both locations from the suggestions', true);
+    if (!w.valid) return toast('Choose a pickup time at least 30 minutes from now', true);
     prefillTrip({ from: q.from, to: q.to, pickupAt: w.value });
     location.hash = '#/book';
   };

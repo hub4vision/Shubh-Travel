@@ -204,3 +204,33 @@ dialog .dlg-b{padding:18px;max-height:75vh;overflow:auto}
   .wrap{padding:0}
   .invoice{border:0;padding:0}
 }
+
+/* ---------- inline date & time picker ---------- */
+div.f{display:flex;flex-direction:column;gap:5px;font-size:.82rem;font-weight:600;color:var(--mut)}
+.dtp{display:flex;flex-direction:column;gap:10px;color:var(--tx);font-size:1rem;font-weight:400}
+.dtp-field{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:48px;padding:10px 14px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);font:inherit;color:inherit;cursor:pointer;text-align:left}
+.dtp-field:hover,.dtp-field[aria-expanded=true]{border-color:var(--p)}
+.dtp-field.bad{border-color:var(--err)}
+.dtp-field:focus-visible,.dtp button:focus-visible{outline:3px solid var(--p);outline-offset:2px}
+.dtp-v{display:flex;flex-wrap:wrap;gap:4px 18px}
+.dtp-v small{color:var(--mut);font-weight:600}
+.dtp-chg{color:var(--p);font-weight:700;font-size:.85rem;white-space:nowrap}
+.dtp-panel{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px;padding:16px;border:1.5px solid var(--p);border-radius:12px;background:var(--card);box-shadow:var(--sh)}
+.dtp-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:1.05rem}
+.dtp-head button{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:1.3rem;line-height:1;cursor:pointer;color:var(--tx)}
+.dtp-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.dtp-wd{font-size:.75rem;font-weight:700;color:var(--mut);padding:4px 0}
+.dtp-grid button,.dtp-hours button,.dtp-mins button,.dtp-ampm button{min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--card);font:inherit;font-size:.95rem;font-weight:600;color:var(--tx);cursor:pointer;font-variant-numeric:tabular-nums}
+.dtp-grid button:hover:not(:disabled),.dtp-hours button:hover:not(:disabled),.dtp-mins button:hover:not(:disabled),.dtp-ampm button:hover:not(:disabled){border-color:var(--p);background:var(--p-soft)}
+.dtp-grid button.today{border-color:var(--acc2)}
+.dtp button.on{background:var(--p);border-color:var(--p);color:#fff}
+.dtp button:disabled{opacity:.35;cursor:not-allowed;text-decoration:line-through}
+.dtp-lbl{font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:2px 0 6px}
+.dtp-hours{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.dtp-row{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px}
+.dtp-mins,.dtp-ampm{display:flex;gap:6px}
+.dtp-mins button,.dtp-ampm button{min-width:52px;padding:0 10px}
+.dtp-foot{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--line);font-size:.95rem}
+.dtp-err{color:var(--err);font-weight:600}
+@media (max-width:640px){.dtp-panel{grid-template-columns:1fr;padding:12px}}
+#quick .dtp-panel{grid-template-columns:1fr}

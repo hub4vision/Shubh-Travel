@@ -1,4 +1,4 @@
-import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, state, debounce, custUser } from './core.js';
+import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, state, debounce, custUser, dateTimePicker } from './core.js';
 
 const STEPS = ['Trip & Fare', 'Passengers & Luggage', 'Contact & ID', 'Verify OTP', 'Payment'];
 const blank = () => ({
@@ -32,7 +32,7 @@ export function renderBook(main, params) {
   if (bk.source !== 'phone' && u) { bk.customer.phone = u.phone; bk.customer.email = u.email; if (!bk.customer.name) bk.customer.name = u.name; }
   if (!bk.pickupAt || new Date(fromLocalInput(bk.pickupAt)) < Date.now() + 30 * 60000) bk.pickupAt = toLocalInput(new Date(Date.now() + 2 * 3600000));
   main.innerHTML = `<div class="wrap">
-    <h1 class="sec-title">Book your Dzire</h1>
+    <h1 class="sec-title">Book your Car on rent</h1>
     <p class="sec-sub">${bk.source === 'phone' ? '<span class="badge warn">Phone booking (admin)</span> ' : ''}Transparent fare · OTP-verified · Pay by UPI · Invoice for every trip</p>
     <div class="wizard-steps" id="wsteps"></div>
     <div class="book-layout">
@@ -126,9 +126,9 @@ function stepTrip(el) {
       <label class="f">Drop location
         <div class="ac"><input id="to" autocomplete="off" placeholder="e.g. Gurugram Cyber City" value="${esc(bk.to?.name || '')}"></div>
         <span class="inline-actions"><button type="button" data-pick="to">📌 Pick on map</button><button type="button" id="swap">⇅ Swap</button></span></label>
-      <div class="grid g2">
-        <label class="f">Pickup date & time (IST)<input type="datetime-local" id="when" value="${esc(bk.pickupAt)}" min="${toLocalInput(new Date(Date.now() + 30 * 60000))}"></label>
-        <label class="f" ${bk.tripType === 'roundtrip' ? '' : 'hidden'} id="daysWrap">Number of days ${stepper('days', bk.days, 1, 15)}</label>
+      <div class="f"><span>Pickup date & time (IST)</span><div id="when"></div></div>
+      <div class="grid g2" ${bk.tripType === 'roundtrip' ? '' : 'hidden'}>
+        <label class="f" id="daysWrap">Number of days ${stepper('days', bk.days, 1, 15)}</label>
       </div>
       <div class="grid g2">
         <label class="f">Passengers <span class="hint">Dzire seats up to ${rc.seats}</span>${stepper('pax', bk.paxCount, 1, rc.seats)}</label>
@@ -149,7 +149,8 @@ function stepTrip(el) {
   placeInput($('#from'), (p) => { bk.from = p; saveDraft(); requote(); });
   placeInput($('#to'), (p) => { bk.to = p; saveDraft(); requote(); });
   $$('[data-tt]', el).forEach((b) => b.onclick = () => { bk.tripType = b.dataset.tt; saveDraft(); stepTrip(el); requote(); });
-  $('#when').onchange = (e) => { bk.pickupAt = e.target.value; saveDraft(); requote(); };
+  const when = dateTimePicker($('#when'), { value: bk.pickupAt, label: 'Pickup date & time', onChange: (v) => { bk.pickupAt = v; saveDraft(); requote(); } });
+  if (when.value !== bk.pickupAt) { bk.pickupAt = when.value; saveDraft(); }
   $('#swap').onclick = () => { [bk.from, bk.to] = [bk.to, bk.from]; saveDraft(); stepTrip(el); requote(); };
   bindSteppers(el, (k, v) => {
     if (k === 'days') bk.days = v; else if (k === 'pax') bk.paxCount = v; else bk.luggage[k] = v;
