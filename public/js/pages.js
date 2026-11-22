@@ -19,7 +19,7 @@ export function routeCards(rc) {
   routePhotos().then((ph) => document.querySelectorAll('[data-cover]').forEach((img) => {
     const p = ph[img.dataset.cover]?.[0]; if (p) img.src = '/img/routes/' + p.file;
   }));
-  return `<div class="routes-wrap"><button type="button" class="routes-nav prev" data-rscroll="-1" aria-label="Previous routes">‹</button>
+  return `<div class="routes-wrap"><button type="button" class="routes-nav prev" data-rscroll="-1" aria-label="Previous routes"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <div class="routes">${(rc.popularRoutes || []).map((r) => `<div class="route-card">
       <button type="button" class="rc-photo" data-gallery="${esc(r.key)}" aria-label="See photos of ${esc(r.to)}">
         <img data-cover="${esc(r.key)}" alt="${esc(r.to)}" loading="lazy" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
@@ -28,7 +28,7 @@ export function routeCards(rc) {
         <div class="small muted">~${r.km} km · one way · Dzire</div>
         <div class="rc-foot"><div><span class="small muted">Starting from</span><strong>${inr(r.price)}</strong></div>
           <a class="btn btn-sm" href="#/book?route=${esc(r.key)}">Book now →</a></div></div></div>`).join('')}</div>
-    <button type="button" class="routes-nav next" data-rscroll="1" aria-label="More routes">›</button></div>
+    <button type="button" class="routes-nav next" data-rscroll="1" aria-label="More routes"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
     <p class="small muted mt">One-way Dzire prices from anywhere in Delhi NCR, including fuel, driver, driver allowance and GST. Tolls, parking and state entry tax extra at actuals. Night pickup (${rc.nightStartHour}:00–0${rc.nightEndHour}:00) +${inr(rc.nightCharge)}. If your route is more than ${rc.routeKmTolerancePct}% longer than shown, the per-km fare (${inr(rc.outstationPerKm)}/km) applies.</p>`;
 }
 
@@ -43,7 +43,7 @@ async function openGallery(routeKey) {
   dlg.innerHTML = `<div class="gal-box">
     <div class="gal-head"><div><div class="small muted">Delhi NCR → ${esc(r.to)} · ~${r.km} km · one way</div><b>${esc(r.to)} by Dzire · ${inr(r.price)}</b> <span class="small muted">incl. GST</span></div>
       <div class="row"><a class="btn btn-sm" href="#/book?route=${esc(r.key)}" data-galclose>Book now →</a><button type="button" class="gal-x" data-galclose aria-label="Close">✕</button></div></div>
-    <div class="gal-main"><button type="button" class="gal-arrow l" data-gstep="-1" aria-label="Previous photo">‹</button><img alt=""><span class="gal-car">🚖 AC Dzire · GPS · Dashcam · 4 seats</span><button type="button" class="gal-arrow r" data-gstep="1" aria-label="Next photo">›</button></div>
+    <div class="gal-main"><button type="button" class="gal-arrow l" data-gstep="-1" aria-label="Previous photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><img alt=""><span class="gal-car">🚖 AC Dzire · GPS · Dashcam · 4 seats</span><button type="button" class="gal-arrow r" data-gstep="1" aria-label="Next photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
     <div class="gal-cap"></div>
     <div class="gal-thumbs">${ph.map((p, n) => `<button type="button" data-gi="${n}" aria-label="${esc(p.caption)}"><img src="/img/routes/${esc(p.file)}" alt="" loading="lazy"></button>`).join('')}</div></div>`;
   const show = (n) => {
