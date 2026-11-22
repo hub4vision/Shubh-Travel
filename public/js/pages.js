@@ -35,7 +35,7 @@ export function renderHome(main) {
   main.innerHTML = `<section class="hero"><div class="hero-in">
     <div>
       <span class="pill">🚖 Now serving ${esc(c.business.serviceArea)}</span>
-      <h1 class="mt">Book a GPS-tracked Dzire in Delhi NCR</h1>
+      <h1 class="mt">Book a GPS-tracked Car in Delhi NCR</h1>
       <p class="lead">Instant fare from your pickup & drop, OTP-verified booking, UPI payment, live route tracking and a GST invoice for every trip.</p>
       <div class="pills"><span class="pill">✓ Prices include GST</span><span class="pill">✓ Verified ID</span><span class="pill">✓ Live GPS</span><span class="pill">✓ 24×7 support</span></div>
     </div>
