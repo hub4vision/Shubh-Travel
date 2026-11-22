@@ -180,6 +180,10 @@ input.invalid,select.invalid{border-color:var(--err)}
 @media (max-width:760px){.chat{left:10px;bottom:calc(12px + var(--safe-b, 0px))}body[data-page="book"] .chat{bottom:calc(84px + var(--safe-b, 0px))}.chat-open span{display:none}.chat-open{padding:11px 13px}}
 @media print{.chat{display:none}}
 .car-hero>*{min-width:0}
+.child-ages{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin:4px 0 10px}
+.pax-grid{grid-template-columns:110px 2fr 1fr 1fr}
+@media (max-width:720px){.pax-grid{grid-template-columns:1fr 2fr}}
+.pax-child{background:#fffbeb;border-color:#fde68a}
 /* partner pages */
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:.82rem;font-weight:600;color:var(--tx);background:#fff}

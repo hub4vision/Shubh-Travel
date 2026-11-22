@@ -13,7 +13,7 @@ const j = async (p, o = {}) => {
   let r = await j('/api/auth/register', { method: 'POST', body: { name: 'Sched Tester', phone: '9873333333', email: 'sched@example.com', password: 'sched2026x' } });
   r = await j('/api/auth/verify', { method: 'POST', body: { customerId: r.d.customerId, code: r.d.otp?.devOtp } });
   const c = r.d.token;
-  const b = await j('/api/bookings', { method: 'POST', c, body: { from: { name: 'Connaught Place', lat: 28.6315, lng: 77.2167 }, to: { name: 'Noida Sector 18', lat: 28.5708, lng: 77.3261 }, pickupAt: new Date(Date.now() + 3 * 3600e3).toISOString(), passengers: [{ name: 'Sched Tester', age: 40 }], luggage: {}, customer: { name: 'Sched Tester', idType: 'pan', idNumber: 'ABCPE1234F' } } });
+  const b = await j('/api/bookings', { method: 'POST', c, body: { from: { name: 'Connaught Place', lat: 28.6315, lng: 77.2167 }, to: { name: 'Noida Sector 18', lat: 28.5708, lng: 77.3261 }, pickupAt: new Date(Date.now() + 3 * 3600e3).toISOString(), passengers: [{ title: 'Mr', name: 'Sched Tester', age: 40, gender: 'M' }], luggage: {}, customer: { name: 'Sched Tester', idType: 'pan', idNumber: 'ABCPE1234F' } } });
   const id = b.d.id;
   await j(`/api/bookings/${id}/otp/verify`, { method: 'POST', c, body: { code: b.d.otp?.devOtp } });
   await j(`/api/admin/bookings/${id}/confirm-payment`, { method: 'POST', t: owner, body: { method: 'UPI', ref: '599999999999' } });

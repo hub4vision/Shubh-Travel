@@ -1,8 +1,8 @@
-import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, state, debounce, custUser, dateTimePicker, upiBlock } from './core.js';
+import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, state, debounce, custUser, dateTimePicker, upiBlock, paxSummary, paxFromList, CHILD_MAX_AGE, TITLES, titleGender } from './core.js';
 
 const STEPS = ['Trip & Fare', 'Passengers & Luggage', 'Contact & ID', 'Verify OTP', 'Payment'];
 const blank = () => ({
-  step: 0, from: null, to: null, pickupAt: '', tripType: 'oneway', days: 1, paxCount: 1, airportDir: 'to', terminal: 'T3', flight: '', rentalPackage: '8h80', billing: 'personal', companyId: '',
+  step: 0, from: null, to: null, pickupAt: '', tripType: 'oneway', days: 1, paxCount: 1, adults: 1, childAges: [], airportDir: 'to', terminal: 'T3', flight: '', rentalPackage: '8h80', billing: 'personal', companyId: '',
   luggage: { large: 1, medium: 0, small: 1, weightKg: '', description: '' },
   passengers: [{ name: '', age: '', gender: '' }],
   customer: { name: '', phone: '', email: '', idType: 'aadhaar', idNumber: '' },
@@ -15,8 +15,23 @@ const saveDraft = () => { const { booking, quote, ...d } = bk; store.set('draft'
 
 export function prefillTrip(p) { bk = { ...blank(), ...(store.get('draft') || {}), ...p, step: 0, booking: null, quote: null }; saveDraft(); }
 
+// Keep adults / child ages / passenger rows in step (older drafts only had paxCount)
+function syncPax() {
+  if (!Number.isInteger(bk.adults) || bk.adults < 1) bk.adults = Math.max(1, (bk.paxCount || 1) - (bk.childAges?.length || 0));
+  if (!Array.isArray(bk.childAges)) bk.childAges = [];
+  bk.paxCount = bk.adults + bk.childAges.length;
+  const old = bk.passengers || [];
+  const ad = old.filter((p) => p.type !== 'child'), ch = old.filter((p) => p.type === 'child');
+  const out = [];
+  for (let i = 0; i < bk.adults; i++) out.push({ name: '', age: '', gender: '', ...(ad[i] || {}), type: 'adult' });
+  bk.childAges.forEach((a, i) => out.push({ name: '', gender: '', ...(ch[i] || {}), age: a === '' || a == null ? '' : String(a), type: 'child' }));
+  bk.passengers = out;
+}
+const ageOptions = (sel) => `<option value="">Age</option>${Array.from({ length: CHILD_MAX_AGE + 1 }, (_, a) => `<option value="${a}" ${String(sel) === String(a) ? 'selected' : ''}>${a === 0 ? 'Under 1' : `${a} yr${a > 1 ? 's' : ''}`}</option>`).join('')}`;
+
 export function renderBook(main, params) {
   if (!bk) bk = { ...blank(), ...(store.get('draft') || {}), step: 0, booking: null };
+  syncPax();
   if (params.get('source') === 'phone') bk.source = 'phone';
   else if (bk.source === 'phone' && !store.get('adminToken')) bk.source = undefined;
   // Popular route card (#/book?route=manali): fill in the drop
@@ -78,7 +93,7 @@ function drawCarResult() {
       <div class="cr-mid">
         <div class="cr-name"><b>Dzire</b> <span class="badge">SEDAN</span> <span class="small muted">Maruti Suzuki · or similar</span></div>
         <div class="cr-chips"><span>👤 ${rc.seats} seater</span><span>❄️ AC</span><span>🧳 ${c.car.luggage.large} large + ${c.car.luggage.small} small bags</span><span class="cr-cng">⛽ CNG / Petrol</span><span>📹 Dashcam</span><span>🛰️ GPS</span></div>
-        <div class="small muted">${what}</div>
+        <div class="small muted">${what}</div><div class="small"><b>👥 ${esc(paxSummary(bk.adults, bk.childAges))}</b></div>
       </div>
       <div class="cr-price"><strong>${inr(f.total)}</strong><span class="small muted">incl. GST · tolls extra</span><button type="button" class="btn" id="crBook">Book now →</button></div>
     </div>`;
@@ -181,8 +196,12 @@ function stepTrip(el) {
         <label class="f" id="daysWrap">Number of days ${stepper('days', bk.days, 1, 15)}</label>
       </div>
       <div class="grid g2">
-        <label class="f">Passengers <span class="hint">Dzire seats up to ${rc.seats}</span>${stepper('pax', bk.paxCount, 1, rc.seats)}</label>
-        <div></div>
+        <label class="f">Adults <span class="hint">12+ years</span>${stepper('adults', bk.adults, 1, rc.seats)}</label>
+        <label class="f">Children <span class="hint">0–11 years</span>${stepper('children', bk.childAges.length, 0, rc.seats - 1)}</label>
+      </div>
+      ${bk.childAges.length ? `<div class="child-ages">${bk.childAges.map((a, i) => `<label class="f">Child ${i + 1} age <span class="req">*</span><select data-cage="${i}">${ageOptions(a)}</select></label>`).join('')}</div>` : ''}
+      <p class="small muted" style="margin-top:-6px">Max ${rc.seats} passengers in total – every child and baby counts as a passenger (commercial rule). Need a child seat? Add it in the notes.</p>
+      <div>
       </div>
       <fieldset class="pax"><legend class="small muted" style="padding:0 6px">Luggage <span class="hint">· free: ${rc.luggage.large} large + ${rc.luggage.small} small bags, extra ₹${rc.extraLuggagePerBag}/bag</span></legend>
         <div class="grid g3">
@@ -212,6 +231,7 @@ function stepTrip(el) {
     if (bk.airportDir === 'from') { bk.to = bk.from; bk.from = null; } else { bk.from = bk.to; bk.to = null; }
     saveDraft(); stepTrip(el); requote();
   });
+  $$('[data-cage]', el).forEach((s) => s.onchange = () => { bk.childAges[+s.dataset.cage] = s.value === '' ? '' : +s.value; syncPax(); saveDraft(); drawCarResult(); });
   if ($('#term')) $('#term').onchange = (e) => { bk.terminal = e.target.value; saveDraft(); requote(); };
   if ($('#flight')) $('#flight').onchange = (e) => { bk.flight = e.target.value.trim(); saveDraft(); requote(); };
   $$('[data-pkg]', el).forEach((b) => b.onclick = () => { bk.rentalPackage = b.dataset.pkg; saveDraft(); stepTrip(el); requote(); });
@@ -220,7 +240,15 @@ function stepTrip(el) {
   if (when.value !== bk.pickupAt) { bk.pickupAt = when.value; saveDraft(); }
   if ($('#swap')) $('#swap').onclick = () => { [bk.from, bk.to] = [bk.to, bk.from]; saveDraft(); stepTrip(el); requote(); };
   bindSteppers(el, (k, v) => {
-    if (k === 'days') bk.days = v; else if (k === 'pax') bk.paxCount = v; else bk.luggage[k] = v;
+    const seats = rc.seats;
+    if (k === 'adults' || k === 'children') {
+      const adults = k === 'adults' ? v : bk.adults, kids = k === 'children' ? v : bk.childAges.length;
+      if (adults + kids > seats) { toast(`A Dzire carries max ${seats} passengers including children`, true); stepTrip(el); return; }
+      bk.adults = adults;
+      if (k === 'children') { while (bk.childAges.length < kids) bk.childAges.push(''); bk.childAges.length = kids; }
+      syncPax(); saveDraft(); stepTrip(el); requote(); return;
+    }
+    if (k === 'days') bk.days = v; else bk.luggage[k] = v;
     saveDraft(); requote();
   });
   if ($('#gps')) $('#gps').onclick = () => {
@@ -258,8 +286,9 @@ function stepTrip(el) {
       location.hash = '#/login?next=/book';
       return;
     }
-    while (bk.passengers.length < bk.paxCount) bk.passengers.push({ name: '', age: '', gender: '' });
-    bk.passengers.length = bk.paxCount;
+    const noAge = bk.childAges.findIndex((a) => a === '' || a == null);
+    if (noAge >= 0) return fail(`Choose the age of child ${noAge + 1}.`);
+    syncPax();
     saveDraft(); setStep(1);
   };
   if (!bk.quote) requote();
@@ -268,15 +297,19 @@ function stepTrip(el) {
 // ---------- Step 2: passengers & luggage ----------
 function stepPax(el) {
   const me = custUser();
+  syncPax();
   if (me && bk.source !== 'phone' && !bk.passengers[0].name) bk.passengers[0].name = me.name || '';
-  el.innerHTML = `<div class="card"><h3 class="mb">Passenger details</h3>
-    ${bk.passengers.map((p, i) => `<div class="pax"><div class="pax-head">Passenger ${i + 1}${i === 0 ? ' <span class="badge">Lead</span>' : ''}</div>
-      <div class="grid g3">
-        <label class="f"><span>Full name <span class="req">*</span></span><input data-p="${i}" data-k="name" value="${esc(p.name)}" autocomplete="${i === 0 ? 'name' : 'off'}"></label>
-        <label class="f"><span>Age <span class="req">*</span></span><input data-p="${i}" data-k="age" type="number" inputmode="numeric" min="0" max="120" value="${esc(p.age)}"></label>
-        <label class="f">Gender<select data-p="${i}" data-k="gender"><option value="">Select</option><option value="M" ${p.gender === 'M' ? 'selected' : ''}>Male</option><option value="F" ${p.gender === 'F' ? 'selected' : ''}>Female</option><option value="O" ${p.gender === 'O' ? 'selected' : ''}>Other</option></select></label>
-      </div></div>`).join('')}
-    <p class="small muted">Need more seats? A Dzire carries up to ${state.config.rateCard.seats} passengers. <a href="#/book" id="backTrip">Change count</a></p>
+  el.innerHTML = `<div class="card"><div class="row between mb"><h3>Passenger details</h3><span class="badge">${esc(paxSummary(bk.adults, bk.childAges))}</span></div>
+    <p class="small muted mb">Only the lead passenger's name is required. Names of others are optional; children's ages are needed.</p>
+    ${bk.passengers.map((p, i) => { const child = p.type === 'child', lead = i === 0; return `<div class="pax ${child ? 'pax-child' : ''}"><div class="pax-head">Passenger ${i + 1} ${lead ? '<span class="badge">Lead · adult 18+</span>' : child ? '<span class="badge warn">Child</span>' : '<span class="badge">Adult</span>'}</div>
+      <div class="grid pax-grid">
+        <label class="f"><span>Title ${lead ? '<span class="req">*</span>' : ''}</span><select data-p="${i}" data-k="title"><option value="">${lead ? 'Select' : '–'}</option>${TITLES[child ? 'child' : 'adult'].map((t) => `<option ${p.title === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label class="f"><span>${lead ? 'Full name <span class="req">*</span>' : 'Name <span class="hint">optional</span>'}</span><input data-p="${i}" data-k="name" value="${esc(p.name)}" autocomplete="${lead ? 'name' : 'off'}" placeholder="${lead ? '' : child ? 'Child’s name' : 'Passenger name'}"></label>
+        ${child ? `<label class="f"><span>Age <span class="req">*</span></span><select data-p="${i}" data-k="age">${ageOptions(p.age)}</select></label>`
+          : `<label class="f"><span>Age ${lead ? '<span class="req">*</span>' : '<span class="hint">optional, 12+</span>'}</span><input data-p="${i}" data-k="age" type="number" inputmode="numeric" min="${lead ? 18 : 12}" max="120" value="${esc(p.age)}"></label>`}
+        <label class="f"><span>Gender ${lead ? '<span class="req">*</span>' : ''}</span><select data-p="${i}" data-k="gender"><option value="">Select</option><option value="M" ${p.gender === 'M' ? 'selected' : ''}>Male</option><option value="F" ${p.gender === 'F' ? 'selected' : ''}>Female</option><option value="O" ${p.gender === 'O' ? 'selected' : ''}>Other</option></select></label>
+      </div></div>`; }).join('')}
+    <p class="small muted">Max ${state.config.rateCard.seats} passengers including children. <a href="#/book" id="backTrip">Change adults / children</a></p>
     <h3 class="mt2 mb">Luggage record</h3>
     <div class="grid g2">
       <div class="kv"><dt>Large bags</dt><dd>${bk.luggage.large}</dd><dt>Medium bags</dt><dd>${bk.luggage.medium}</dd><dt>Small bags</dt><dd>${bk.luggage.small}</dd></div>
@@ -285,14 +318,26 @@ function stepPax(el) {
     <label class="f mt">Luggage description <span class="hint">colour, brand, fragile items – helps us record and match your bags</span><textarea id="ld" maxlength="300">${esc(bk.luggage.description)}</textarea></label>
     <div class="alert err" id="paxErr" hidden></div>
     <div class="row mt"><button class="btn btn-ghost" id="back">← Back</button><button class="btn" data-next>Continue →</button></div></div>`;
-  $$('[data-p]', el).forEach((i) => i.oninput = i.onchange = () => { bk.passengers[+i.dataset.p][i.dataset.k] = i.value; saveDraft(); });
+  $$('[data-p]', el).forEach((i) => i.oninput = i.onchange = () => {
+    const p = bk.passengers[+i.dataset.p]; p[i.dataset.k] = i.value;
+    if (i.dataset.k === 'title' && titleGender(i.value)) { p.gender = titleGender(i.value); const g = $(`[data-p="${i.dataset.p}"][data-k="gender"]`, el); if (g) g.value = p.gender; }
+    if (p.type === 'child' && i.dataset.k === 'age') bk.childAges[+i.dataset.p - bk.adults] = i.value === '' ? '' : +i.value;
+    saveDraft();
+  });
   $('#lw').oninput = (e) => { bk.luggage.weightKg = e.target.value; saveDraft(); };
   $('#ld').oninput = (e) => { bk.luggage.description = e.target.value; saveDraft(); };
   $('#back').onclick = () => setStep(0);
   $('#backTrip').onclick = (e) => { e.preventDefault(); setStep(0); };
   $('[data-next]', el).onclick = () => {
-    const bad = bk.passengers.findIndex((p) => p.name.trim().length < 2 || !(+p.age > 0 && +p.age <= 120));
-    if (bad >= 0) { const e = $('#paxErr'); e.textContent = `Enter name and age for passenger ${bad + 1}.`; e.hidden = false; return; }
+    const fail = (m) => { const e = $('#paxErr'); e.textContent = m; e.hidden = false; };
+    const lead = bk.passengers[0];
+    if (String(lead.name).trim().length < 2) return fail('Enter the full name of the lead passenger.');
+    if (!(+lead.age >= 18 && +lead.age <= 120)) return fail('The lead passenger must be an adult aged 18 or above.');
+    if (bk.source !== 'phone' && (!lead.title || !lead.gender)) return fail('Choose the lead passenger’s title (Mr / Mrs / Ms / Dr) and gender.');
+    const badAdult = bk.passengers.findIndex((p, i) => i > 0 && p.type === 'adult' && p.age !== '' && !(+p.age >= 12 && +p.age <= 120));
+    if (badAdult >= 0) return fail(`Passenger ${badAdult + 1}: adults are 12 years or older – add younger passengers as children.`);
+    const badChild = bk.passengers.findIndex((p) => p.type === 'child' && (p.age === '' || !(+p.age >= 0 && +p.age <= CHILD_MAX_AGE)));
+    if (badChild >= 0) return fail(`Passenger ${badChild + 1}: choose the child’s age (0–11 years).`);
     if (!bk.customer.name) bk.customer.name = bk.passengers[0].name;
     saveDraft(); setStep(2);
   };

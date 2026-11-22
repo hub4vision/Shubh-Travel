@@ -114,6 +114,21 @@ export function statusBadge(status, label) {
   return `<span class="badge ${esc(status)}">${esc(label || state.config?.statusLabels?.[status] || status)}</span>`;
 }
 
+// Passengers: adult = 12+ years, child = 0–11 years (age required). Every child and baby takes a seat (commercial rule).
+export const CHILD_MAX_AGE = 11;
+const ageTxt = (x) => (+x === 0 ? 'under 1' : `${+x} yr${+x === 1 ? '' : 's'}`);
+export function paxSummary(adults, childAges = []) {
+  const a = `${adults} adult${adults === 1 ? '' : 's'}`;
+  if (!childAges.length) return a;
+  return `${a} + ${childAges.length} child${childAges.length > 1 ? 'ren' : ''} (${childAges.map(ageTxt).join(', ')})`;
+}
+// Titles: adults Mr / Mrs / Ms / Dr, children Mstr (boy) / Miss (girl). The title sets the gender where it implies one.
+export const TITLES = { adult: ['Mr', 'Mrs', 'Ms', 'Dr'], child: ['Mstr', 'Miss'] };
+export const titleGender = (t) => ({ Mr: 'M', Mstr: 'M', Mrs: 'F', Ms: 'F', Miss: 'F' }[t] || '');
+export const paxName = (p, fallback = '') => { const n = String(p.name || '').trim() || fallback; return p.title && n ? `${p.title}${p.title === 'Miss' ? '' : '.'} ${n}` : n; };
+export const isChild = (p) => p.type === 'child' || (p.type !== 'adult' && p.age !== '' && p.age != null && +p.age <= CHILD_MAX_AGE);
+export const paxFromList = (list = []) => { const kids = list.filter(isChild); return paxSummary(list.length - kids.length, kids.map((p) => p.age)); };
+
 export function fareTable(f) {
   if (!f || !f.lines) return '';
   return `<table class="fare-table">

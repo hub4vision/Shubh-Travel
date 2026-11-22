@@ -16,7 +16,7 @@ const at = (h) => new Date(Date.now() + h * 3600e3).toISOString();
 const tomorrow10 = () => { const d = new Date(Date.now() + 330 * 60000 + 864e5).toISOString().slice(0, 10); return `${d}T10:00:00+05:30`; };
 const CP = { name: 'Connaught Place', lat: 28.6315, lng: 77.2167 };
 const NOIDA = { name: 'Noida Sector 18', lat: 28.5708, lng: 77.3261 };
-const pax = [{ name: 'Test Person', age: 30, gender: 'M' }];
+const pax = [{ title: 'Mr', name: 'Test Person', age: 30, gender: 'M' }];
 const id = { idType: 'pan', idNumber: 'ABCPE1234F' };
 const book = async (c, extra) => {
   const r = await j('/api/bookings', { method: 'POST', c, body: { from: CP, pickupAt: tomorrow10(), passengers: pax, luggage: {}, customer: { ...id }, ...extra } });
@@ -62,7 +62,7 @@ const book = async (c, extra) => {
   r = await j(`/api/bookings/${cb}`, { c: emp }); ok(r.d.payment.status === 'company_billed' && r.d.invoiceNo && r.d.rental.label === '8 hours / 80 km' && r.d.company.name === 'Acme Pvt Ltd', 'invoice issued immediately, booking shows package + company', r.d);
   r = await j(`/api/bookings/${cb}/payment`, { c: emp }); ok(r.s === 400, 'no UPI payment asked for company booking');
   r = await j(`/api/bookings/${cb}/invoice`, { c: emp });
-  ok(r.s === 200 && r.d.buyer.type === 'company' && r.d.buyer.gstin === '07AAACS1234A1Z5' && r.d.tax.length === 3 && r.d.tax[2].amount === 0 && r.d.tax[0].amount > 0 && r.d.placeOfSupply === 'Delhi' && r.d.sac === '996601', 'invoice to company with GSTIN: CGST+SGST, IGST 0%, place of supply Delhi, rental SAC 996601', r.d.buyer);
+  ok(r.s === 200 && r.d.buyer.type === 'company' && r.d.buyer.gstin === '07AAACS1234A1Z5' && r.d.tax.length === 3 && r.d.tax[2].amount > 0 && r.d.tax[0].amount === 0 && r.d.placeOfSupply === 'Delhi' && r.d.sac === '996601', 'invoice to Delhi company from UP supplier: IGST 5% (inter-state), place of supply Delhi, rental SAC 996601', r.d.buyer);
   r = await j(`/api/bookings/${cb}`, { c: desk }); ok(r.s === 200, 'travel desk can open employee booking');
   r = await j(`/api/bookings/${cb}`, { c: solo }); ok(r.s === 403, 'outsider cannot open company booking');
 

@@ -13,8 +13,8 @@ const j = async (p, o = {}) => {
   let r = await j('/api/auth/register', { method: 'POST', body: { name: 'Inv Tester', phone: '9876612345', email: 'inv@example.com', password: 'inv2026xx' } });
   r = await j('/api/auth/verify', { method: 'POST', body: { customerId: r.d.customerId, code: r.d.otp?.devOtp } });
   const c = r.d.token;
-  // Pickup in Noida (Uttar Pradesh) → place of supply UP; supplier Delhi → IGST
-  const b = await j('/api/bookings', { method: 'POST', c, body: { from: { name: 'Noida Sector 18', lat: 28.5708, lng: 77.3261 }, to: { name: 'Connaught Place', lat: 28.6315, lng: 77.2167 }, pickupAt: new Date(Date.now() + 3 * 3600e3).toISOString(), passengers: [{ name: 'Inv Tester', age: 40 }], luggage: {}, customer: { name: 'Inv Tester', idType: 'pan', idNumber: 'ABCPE1234F' } } });
+  // Pickup in Noida (Uttar Pradesh) → place of supply UP; supplier Shubh Collection is in UP (GSTIN 09…) → CGST + SGST
+  const b = await j('/api/bookings', { method: 'POST', c, body: { from: { name: 'Noida Sector 18', lat: 28.5708, lng: 77.3261 }, to: { name: 'Connaught Place', lat: 28.6315, lng: 77.2167 }, pickupAt: new Date(Date.now() + 3 * 3600e3).toISOString(), passengers: [{ title: 'Mr', name: 'Inv Tester', age: 40, gender: 'M' }], luggage: {}, customer: { name: 'Inv Tester', idType: 'pan', idNumber: 'ABCPE1234F' } } });
   const id = b.d.id;
   await j(`/api/bookings/${id}/otp/verify`, { method: 'POST', c, body: { code: b.d.otp?.devOtp } });
   await j(`/api/admin/bookings/${id}/confirm-payment`, { method: 'POST', t: owner, body: { method: 'Cash', force: true } });
@@ -27,8 +27,8 @@ const j = async (p, o = {}) => {
   await new Promise((res) => setTimeout(res, 500));
   r = await j(`/api/bookings/${id}/invoice`, { c });
   const v = r.d;
-  ok(v.supplierState === 'Delhi' && v.placeOfSupply === 'Uttar Pradesh', 'state Delhi, place of supply Uttar Pradesh (Noida pickup)', { s: v.supplierState, p: v.placeOfSupply });
-  ok(v.tax.length === 3 && v.tax[0].amount === 0 && v.tax[1].amount === 0 && v.tax[2].amount > 0 && /IGST \(5%\)/.test(v.tax[2].label), 'CGST 0, SGST 0, IGST 5% shown', v.tax);
+  ok(v.supplierState === 'Uttar Pradesh' && v.placeOfSupply === 'Uttar Pradesh', 'supplier UP, place of supply UP (Noida pickup)', { s: v.supplierState, p: v.placeOfSupply });
+  ok(v.tax.length === 3 && v.tax[0].amount > 0 && v.tax[1].amount > 0 && v.tax[2].amount === 0 && /CGST \(2.5%\)/.test(v.tax[0].label), 'intra-state: CGST 2.5% + SGST 2.5%, IGST 0', v.tax);
   ok(v.sac === '996412' && /Taxi services/.test(v.sacDesc), 'SAC 996412 with description');
   ok(v.ride.actual && v.ride.km > 5 && v.ride.minutes >= 0 && v.ride.path.length >= 3, 'actual GPS distance, duration and route path for the map', v.ride);
   ok(v.booking.vehicle?.number === 'DL1CAB1234' && v.booking.vehicle?.driverName, 'vehicle number and driver name included');

@@ -1,4 +1,4 @@
-import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, fmtD, fmtT, state, statusBadge, custUser, dateTimePicker, upiBlock } from './core.js';
+import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, fmtD, fmtT, state, statusBadge, custUser, dateTimePicker, upiBlock, paxFromList, isChild, CHILD_MAX_AGE, paxName } from './core.js';
 import { prefillTrip } from './booking.js';
 
 // Destination photos (free-licence, from Wikimedia Commons) with credits: public/img/routes/credits.json
@@ -101,6 +101,9 @@ export function renderHome(main) {
         <label class="f" data-only="airport" hidden>Terminal<select id="qterm">${c.rateCard.airport.terminals.map((t) => `<option value="${t.key}">${esc(t.name)} – ${esc(t.note)}</option>`).join('')}</select></label>
         <label class="f" data-only="rental" hidden>Package<select id="qpkg">${c.rateCard.rentalPackages.map((p) => `<option value="${p.key}" ${p.key === '8h80' ? 'selected' : ''}>${p.hours} hrs / ${p.km} km – ${inr(p.price)}</option>`).join('')}</select></label>
         <div class="f"><span>Pickup date & time (IST)</span><div id="qw"></div></div>
+        <div class="grid g2 qpax"><label class="f">Adults <span class="hint">12+ yrs</span><select id="qad">${[1, 2, 3, 4].map((n) => `<option>${n}</option>`).join('')}</select></label>
+          <label class="f">Children <span class="hint">0–11 yrs</span><select id="qch">${[0, 1, 2, 3].map((n) => `<option>${n}</option>`).join('')}</select></label></div>
+        <div class="child-ages" id="qages"></div>
         <button class="btn btn-block" type="submit">See fare & book →</button>
       </div>
       <p class="small muted mt">or call <a href="tel:${esc(c.business.phone)}">${esc(c.business.phone)}</a> to book by phone</p>
@@ -158,12 +161,24 @@ export function renderHome(main) {
     const t = e.target.closest('[data-qt]'); if (t) { q.tt = t.dataset.qt; show(); return; }
     const d = e.target.closest('[data-qdir]'); if (d) { q.dir = d.dataset.qdir; show(); }
   });
+  const ageSel = (i) => `<label class="f">Child ${i + 1} age<select data-qage="${i}"><option value="">Age</option>${Array.from({ length: CHILD_MAX_AGE + 1 }, (_, a) => `<option value="${a}">${a === 0 ? 'Under 1' : `${a} yr${a > 1 ? 's' : ''}`}</option>`).join('')}</select></label>`;
+  const paxChange = () => {
+    const ad = +$('#qad').value, ch = +$('#qch').value;
+    if (ad + ch > 4) { $('#qch').value = String(4 - ad); toast('Max 4 passengers including children', true); }
+    const n = +$('#qch').value, cur = $$('[data-qage]').map((s) => s.value);
+    $('#qages').innerHTML = Array.from({ length: n }, (_, i) => ageSel(i)).join('');
+    $$('[data-qage]').forEach((s, i) => { if (cur[i] != null) s.value = cur[i]; });
+  };
+  $('#qad').onchange = paxChange; $('#qch').onchange = paxChange;
   form.onsubmit = (e) => {
     e.preventDefault();
+    const childAges = $$('[data-qage]').map((s) => s.value);
+    if (childAges.some((a) => a === '')) return toast('Choose each child’s age', true);
+    const pax = { adults: +$('#qad').value, childAges: childAges.map(Number), paxCount: +$('#qad').value + childAges.length };
     if (!q.from) return toast(q.tt === 'airport' ? 'Pick your address from the suggestions' : 'Pick the pickup from the suggestions', true);
     if (!['airport', 'rental'].includes(q.tt) && !q.to) return toast('Pick the drop from the suggestions', true);
     if (!w.valid) return toast('Choose a pickup time at least 30 minutes from now', true);
-    const base = { tripType: q.tt, pickupAt: w.value };
+    const base = { tripType: q.tt, pickupAt: w.value, ...pax };
     if (q.tt === 'airport') prefillTrip({ ...base, airportDir: q.dir, terminal: $('#qterm').value, from: q.dir === 'to' ? q.from : null, to: q.dir === 'from' ? q.from : null });
     else if (q.tt === 'rental') prefillTrip({ ...base, from: q.from, to: null, rentalPackage: $('#qpkg').value });
     else prefillTrip({ ...base, from: q.from, to: q.to });
@@ -191,7 +206,7 @@ export function renderFleet(main) {
     <div class="grid g2 mt">
       <div class="card"><h3 class="mb">Features</h3><ul style="padding-left:18px">${c.car.features.map((f) => `<li>${esc(f)}</li>`).join('')}</ul></div>
       <div class="card"><h3 class="mb">Good to know</h3><ul style="padding-left:18px" class="small">
-        <li>Max ${rc.seats} passengers including children above 2 years.</li>
+        <li>Max ${rc.seats} passengers in total – every child and baby counts as a passenger (commercial rule). Child seat on request.</li>
         <li>Large bag = check-in suitcase 24" or bigger; medium = cabin trolley; small = backpack/handbag.</li>
         <li>Up to 2 extra bags carried on a roof carrier at ${inr(rc.extraLuggagePerBag)} per bag.</li>
         <li>Free waiting ${rc.waitingFreeMin} min; then ${inr(rc.waitingPerMin)}/min.</li>
@@ -337,7 +352,7 @@ export async function renderBooking(main, id) {
               ${admin && !['ended', 'cancelled'].includes(b.live.state) ? '<button class="btn btn-sm btn-ghost" id="liveSend">Send to customer & owner now</button>' : ''}</div></div>`;
         })() : ''}
         <div class="card"><h3 class="mb">Cab & driver</h3>${b.vehicle ? `<dl class="kv"><dt>Car</dt><dd>${esc(b.vehicle.model)} (${esc(b.vehicle.color || '')})</dd><dt>Number</dt><dd>${esc(b.vehicle.number)}</dd><dt>Driver</dt><dd>${esc(b.vehicle.driverName || '-')}</dd>${b.vehicle.driverPhone && b.status !== 'completed' ? `<dt>Driver mobile</dt><dd><a href="tel:+91${esc(b.vehicle.driverPhone)}">${esc(b.vehicle.driverPhone)}</a></dd>` : ''}</dl>` : '<p class="small muted">A Dzire & driver will be assigned after confirmation. You will see live location here.</p>'}</div>
-        <div class="card"><h3 class="mb">Passengers (${b.passengers.length})</h3><ul class="itin">${b.passengers.map((p, i) => `<li>${i + 1}. ${esc(p.name)}<span class="km">${esc(p.age)} yrs${p.gender ? ' · ' + g[p.gender] : ''}</span></li>`).join('')}</ul>
+        <div class="card"><h3 class="mb">Passengers – ${esc(paxFromList(b.passengers))}</h3><ul class="itin">${b.passengers.map((p, i) => `<li>${i + 1}. ${esc(paxName(p, isChild(p) ? 'Child' : 'Adult'))}${i === 0 ? ' <span class="badge">Lead</span>' : ''}${isChild(p) ? ' <span class="badge warn">Child</span>' : ''}<span class="km">${p.age != null && p.age !== '' ? `${+p.age === 0 ? 'under 1' : esc(p.age) + ' yrs'}` : ''}${p.gender ? ' · ' + g[p.gender] : ''}</span></li>`).join('')}</ul>
           <p class="small mt">Booked by <b>${esc(b.customer.name)}</b> · ${esc(b.customer.phone)} · ${esc(b.customer.email)}<br>ID: ${esc(b.customer.idLabel)} ${esc(b.customer.idMasked)} ${b.customer.idVerified ? '<span class="badge ok">Verified</span>' : b.customer.idFormatValid ? '<span class="badge">Format OK</span>' : '<span class="badge warn">To be checked</span>'}</p></div>
         <div class="card"><h3 class="mb">Luggage</h3><p class="small">${b.luggage.large} large · ${b.luggage.medium} medium · ${b.luggage.small} small${b.luggage.weightKg ? ` · ~${b.luggage.weightKg} kg` : ''}</p>${b.luggage.description ? `<p class="small muted">${esc(b.luggage.description)}</p>` : ''}</div>
         <div class="card"><h3 class="mb">Fare & payment</h3>${fareTable(b.fare)}<p class="small mt">Payment: <b>${esc(b.payment.status)}</b>${b.payment.ref ? ` · Ref ${esc(b.payment.ref)}` : ''}${b.invoiceNo ? ` · Invoice ${esc(b.invoiceNo)}` : ''}</p></div>
@@ -465,7 +480,7 @@ export async function renderInvoice(main, id) {
       ${kv([
         ['Invoice no.', `<b>${esc(v.invoiceNo)}</b>`],
         ['Invoice date', esc(fmtDT(v.invoiceAt))],
-        ['Supplier', `${esc(biz.name)}<br><span class="small muted">${esc(biz.address)}</span>`],
+        ['Supplier', `${esc(biz.legalName || biz.name)}${biz.legalName ? ` <span class="small muted">(${esc(biz.name)})</span>` : ''}<br><span class="small muted">${esc(biz.address)}</span>`],
         ['State', esc(v.supplierState)],
         ['Tax category', `${esc(v.sacDesc)} (${esc(v.sac)})`],
         ['Place of supply', esc(v.placeOfSupply)],
@@ -478,7 +493,7 @@ export async function renderInvoice(main, id) {
         company ? ['Customer (company)', `<b>${esc(v.buyer.name)}</b>${v.buyer.gstin ? `<br>GSTIN ${esc(v.buyer.gstin)}` : ''}${v.buyer.address ? `<br><span class="small muted">${esc(v.buyer.address)}${v.buyer.state ? `, ${esc(v.buyer.state)}` : ''}</span>` : ''}`] : ['Customer name', esc(b.customer.name)],
         company && ['Traveller', esc(b.customer.name)],
         ['Customer pick-up address', esc(b.pickup.name)],
-        ['Trip', `${esc(f.carName)} · ${b.rental ? `Hourly rental ${esc(b.rental.label)}` : f.airport ? `Airport transfer ${f.airport.dir === 'to' ? 'to' : 'from'} ${esc(f.airport.terminalName)}${f.airport.flight ? ` (flight ${esc(f.airport.flight)})` : ''}` : `${b.tripType === 'roundtrip' ? `Round trip (${b.days} day)` : 'One way'} to ${esc(dropName)}`} · ${b.passengers.length} passenger(s)`],
+        ['Trip', `${esc(f.carName)} · ${b.rental ? `Hourly rental ${esc(b.rental.label)}` : f.airport ? `Airport transfer ${f.airport.dir === 'to' ? 'to' : 'from'} ${esc(f.airport.terminalName)}${f.airport.flight ? ` (flight ${esc(f.airport.flight)})` : ''}` : `${b.tripType === 'roundtrip' ? `Round trip (${b.days} day)` : 'One way'} to ${esc(dropName)}`} · ${esc(paxFromList(b.passengers))}`],
       ])}
       <h3 class="mt">Bill details</h3>
       ${billRows(f.lines, f.subtotal, v.tax, f.roundOff, f.total, f.gstIncluded)}

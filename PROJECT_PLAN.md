@@ -18,6 +18,8 @@ _Last updated: 23 Nov 2026 · keep this file current after every change (see CLA
 | Accounts | Customer login (fare visible without login, login only to book); encrypted PII (AES-256-GCM); scrypt passwords; **saved ID** on the account (encrypted) so repeat bookings skip it; **no second OTP** for logged-in customers (mobile verified at sign-up) → Trip → Passengers → Contact → Pay | ✅ Live |
 | Owner | Office dashboard: bookings, payments, assign cab, live-link WhatsApp panel, fleet/GPS devices, companies, staff, 2-step login, audit log | ✅ Live |
 | B2B | Company accounts, travel desk, "bill to company", monthly statement, credit limit | ✅ Live |
+| Partners | **Attach your car** (Dzire ≤3 yrs, <1 lakh km, white, commercial plate, permit/insurance/fitness/PUC validity, owner KYC, 12 docs) and **Drive with us** (23–55 yrs, commercial licence 3+ yrs, experience, police/medical, 40-h training, declarations); OTP, encrypted docs, private status page; owner reviews stage by stage, approval adds car to fleet / driver to list | ✅ Built |
+| Passengers | Adults + children (ages 0–11) chosen at search; max 4 incl. children & babies; lead adult 18+ with title & gender; other names optional; shown on fare card, booking, invoice, owner list | ✅ Built |
 | Tracking | GPS (OsmAnd/Traccar), live link per ride (active 20 min before pickup → trip end), sent to customer, company, owner | ✅ Live |
 | Invoice | Rapido-style payment summary + tax invoice (SAC, place of supply, CGST/SGST/IGST, actual km/time from GPS) | ✅ Live |
 | Messaging | WhatsApp free mode (one-tap wa.me) + Meta Cloud API ready; SMS/email fallbacks | ✅ Free mode |
@@ -62,6 +64,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 23 Nov 2026 | Partner program: Attach your car (#/attach-car) + Drive with us (#/drive) with strict rules, OTP, encrypted docs, owner Partners tab with staged approval. Passengers: adults + children with ages from search to invoice (max 4 incl. children; lead adult 18+ with title & gender; other names optional; titles Mr/Mrs/Ms/Dr/Mstr/Miss). Invoices now show Shubh Collection, GSTIN 09DHZPS2415A1Z2 (UP) – CGST+SGST within UP, IGST outside. Full regression passed (unit + 8 suites) |
 | 23 Nov 2026 | Photo captions say Shubh-Travel; photographer credits moved to a Photo credits page (#/credits, linked from captions and footer) as the CC licences allow |
 | 23 Nov 2026 | New Log in / Create account page (split layout, benefits panel, car photo) and My Bookings (welcome band, quick trip buttons, stats, booking cards with Pay now/Track/Invoice, empty state); smaller footer; tab rows without scroll arrows |
 | 23 Nov 2026 | Booking: WTi-style car result card (photo, SEDAN badge, feature chips, price, Book now) + trust strip; menu "Book a Car" |

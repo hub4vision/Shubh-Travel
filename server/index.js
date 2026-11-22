@@ -469,13 +469,24 @@ app.post('/api/bookings', wrap(async (req, res) => {
   if (body.strictId && !idCheck.ok) throw bad(idCheck.error);
 
   const pax = Array.isArray(body.passengers) ? body.passengers : [];
-  const passengers = pax.slice(0, 10).map((p) => ({
-    name: String(p.name || '').trim().slice(0, 80), age: Math.min(120, Math.max(0, parseInt(p.age, 10) || 0)),
-    gender: ['M', 'F', 'O'].includes(p.gender) ? p.gender : '', phone: V.normPhone(p.phone || '').slice(0, 10),
-  })).filter((p) => p.name);
+  // Passenger rules (commercial cab): max seats counts every adult, child and baby; adult = 12+, child = 0–11 (age required);
+  // the lead passenger is an adult (18+) with a name; other names are optional.
+  const passengers = pax.slice(0, 10).map((p) => {
+    const raw = p.age === '' || p.age == null ? null : parseInt(p.age, 10);
+    const age = Number.isFinite(raw) ? Math.min(120, Math.max(0, raw)) : null;
+    const type = p.type === 'child' || (p.type == null && age != null && age <= 11) ? 'child' : 'adult';
+    const title = (type === 'child' ? ['Mstr', 'Miss'] : ['Mr', 'Mrs', 'Ms', 'Dr']).includes(p.title) ? p.title : '';
+    const implied = { Mr: 'M', Mstr: 'M', Mrs: 'F', Ms: 'F', Miss: 'F' }[title] || '';
+    return { title, name: String(p.name || '').trim().slice(0, 80), age, gender: ['M', 'F', 'O'].includes(p.gender) ? p.gender : implied, phone: V.normPhone(p.phone || '').slice(0, 10), type };
+  });
   if (!passengers.length) throw bad('Add at least one passenger');
-  if (passengers.length > cfg.rateCard.dzire.seats) throw bad(`A Dzire seats at most ${cfg.rateCard.dzire.seats} passengers`);
-  if (passengers.some((p) => !p.age)) throw bad('Enter age for every passenger');
+  if (passengers.length > cfg.rateCard.dzire.seats) throw bad(`A Dzire seats at most ${cfg.rateCard.dzire.seats} passengers in total – every child and baby counts as a passenger`);
+  const lead = passengers[0];
+  if (lead.type !== 'adult' || lead.name.length < 2) throw bad('Enter the full name of the lead passenger (an adult)');
+  if (!(lead.age >= 18 && lead.age <= 120)) throw bad('The lead passenger must be an adult aged 18 or above');
+  if (body.source !== 'phone' && (!lead.title || !lead.gender)) throw bad('Choose the lead passenger’s title (Mr / Mrs / Ms / Dr) and gender');
+  if (passengers.some((p) => p.type === 'child' && (p.age == null || p.age > 11))) throw bad('Enter each child’s age (0–11 years)');
+  if (passengers.some((p, i) => i > 0 && p.type === 'adult' && p.age != null && (p.age < 12 || p.age > 120))) throw bad('Adult passengers must be 12 years or older – add younger ones as children');
 
   let idDoc = null;
   if (body.idDoc) {
