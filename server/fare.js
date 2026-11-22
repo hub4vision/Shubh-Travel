@@ -131,12 +131,13 @@ function calculateFare(p) {
     // One way: driver allowance per started 12 h of driving (a 14 h drive to Manali = 2 allowances)
     const daDays = tripType === 'roundtrip' ? days : Math.max(1, Math.ceil(durationMin / (rc.drivingHoursPerDay * 60)));
     const perKm = billableKm * rc.outstationPerKm + rc.driverAllowancePerDay * daDays;
-    if (route && route.price > perKm) {
+    // The card price holds unless the actual route is much longer than the card's distance
+    if (route && totalKm <= route.km * (1 + rc.routeKmTolerancePct / 100)) {
       add(`Fixed route fare – Delhi NCR → ${route.to}`, route.price, `one way, driver allowance included${route.hill ? ' (hill route)' : ''}`);
-      fixedNote = `Fixed one-way price to ${route.to}: ₹${route.price} (or the per-km fare if higher).`;
+      fixedNote = `Fixed one-way price from Delhi NCR to ${route.to}: ₹${route.price}.`;
     } else {
       add('Distance charge', billableKm * rc.outstationPerKm, `${r2(billableKm)} km × ₹${rc.outstationPerKm}/km${billableKm > totalKm ? ` (min ${rc.outstationMinKm} km/day)` : ''}`);
-      add('Driver allowance', rc.driverAllowancePerDay * daDays, `${daDays} ${tripType === 'roundtrip' ? 'day' : `× ${rc.drivingHoursPerDay} h of driving`}(s) × ₹${rc.driverAllowancePerDay}`);
+      add('Driver allowance', rc.driverAllowancePerDay * daDays, tripType === 'roundtrip' ? `${daDays} day(s) × ₹${rc.driverAllowancePerDay}` : `₹${rc.driverAllowancePerDay} per ${rc.drivingHoursPerDay} h of driving × ${daDays}`);
     }
   } else {
     add('Base fare', rc.baseFare, `includes first ${rc.includedKm} km`);

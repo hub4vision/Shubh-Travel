@@ -102,7 +102,7 @@ module.exports = {
       gstPct: 5,              // GST on passenger transport by cab (no ITC)
       pricesIncludeGst: true, // every rate and package price below already includes the 5% GST
       // One-way fixed prices from Delhi NCR (incl. GST, tolls extra). Applied when the drop is within radiusKm of the
-      // destination; the customer pays the higher of this and the per-km fare, so cards read "from ₹…".
+      // destination and the routed distance is at most routeKmTolerancePct longer than `km` (else the per-km fare applies).
       popularRoutes: [
         { key: 'agra', to: 'Agra', lat: 27.1767, lng: 78.0081, km: 230, price: 2899 },
         { key: 'mathura', to: 'Mathura / Vrindavan', lat: 27.5300, lng: 77.6600, km: 165, price: 2299 },
@@ -116,6 +116,7 @@ module.exports = {
         { key: 'manali', to: 'Manali', lat: 32.2432, lng: 77.1892, km: 540, price: 6999, hill: true },
       ],
       routeRadiusKm: 20,
+      routeKmTolerancePct: 15,
       seats: 4,
       luggage: { large: 2, small: 2 },
       // Car + driver on rent by time (local, within Delhi NCR). Extra km / extra hours are billed after the trip.

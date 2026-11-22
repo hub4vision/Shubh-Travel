@@ -14,8 +14,8 @@ const carSvg = `<svg viewBox="0 0 400 170" role="img" aria-label="Sedan illustra
 export function routeCards(rc) {
   return `<div class="routes">${(rc.popularRoutes || []).map((r) => `<a class="route-card" href="#/book?route=${esc(r.key)}">
     <span class="small muted">Delhi NCR →</span><b>${esc(r.to)}</b><span class="small muted">~${r.km} km · one way${r.hill ? ' · hills' : ''}</span>
-    <strong>from ${inr(r.price)}</strong><span class="small">Sedan · incl. GST</span></a>`).join('')}</div>
-    <p class="small muted mt">One-way Dzire prices from anywhere in Delhi NCR, including fuel, driver, driver allowance and GST. Tolls, parking and state entry tax extra at actuals. If your exact route is longer, the per-km fare (${inr(rc.outstationPerKm)}/km) applies.</p>`;
+    <strong>${inr(r.price)}</strong><span class="small">Sedan · incl. GST</span></a>`).join('')}</div>
+    <p class="small muted mt">One-way Dzire prices from anywhere in Delhi NCR, including fuel, driver, driver allowance and GST. Tolls, parking and state entry tax extra at actuals. Night pickup (${rc.nightStartHour}:00–0${rc.nightEndHour}:00) +${inr(rc.nightCharge)}. If your route is more than ${rc.routeKmTolerancePct}% longer than shown, the per-km fare (${inr(rc.outstationPerKm)}/km) applies.</p>`;
 }
 
 export function inclBox(rc) {
@@ -143,7 +143,7 @@ export function renderFares(main) {
     <div class="card mt"><h3 class="mb">Corporate / company accounts</h3><p class="small">Companies get a travel-desk login, employee bookings without paying each time, GST invoices in the company's name and one monthly statement. <a href="#/company">Learn more</a>.</p></div>
     <div class="card mt"><h3 class="mb">Formula</h3>
       <p class="small"><b>City:</b> max(Base + (km − ${rc.includedKm}) × ${inr(rc.perKm)} + minutes × ${inr(rc.perMinute)}, ${inr(rc.minFare)}) → +night ${inr(rc.nightCharge)} → +airport → +extra luggage. GST is already included.</p>
-      <p class="small mt"><b>Outstation:</b> billable km × ${inr(rc.outstationPerKm)} + driver allowance → +night ${inr(rc.nightCharge)} → +airport → +extra luggage. GST is already included. Round trip billable km = max(2 × distance, ${rc.outstationMinKm} × days). One way to a popular route: the fixed route price or the per-km fare, whichever is higher.</p>
+      <p class="small mt"><b>Outstation:</b> billable km × ${inr(rc.outstationPerKm)} + driver allowance → +night ${inr(rc.nightCharge)} → +airport → +extra luggage. GST is already included. Round trip billable km = max(2 × distance, ${rc.outstationMinKm} × days). One way to a popular route: the fixed route price (per-km only if your route is more than ${rc.routeKmTolerancePct}% longer).</p>
     </div>
     <div class="card mt"><h3 class="mb">Try the calculator</h3><p class="small muted">Use the booking page – it shows the full breakdown and map before you commit anything.</p><a class="btn mt" href="#/book">Open fare calculator</a></div>
   </div>`;

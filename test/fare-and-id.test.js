@@ -41,7 +41,9 @@ test('round trip enforces minimum km per day', () => {
   assert.equal(f.total, 500 * 11 + 600);
 });
 
-test('popular route: fixed price when higher than per-km, else per-km', () => {
+test('popular route: card price holds unless the route is >15% longer', () => {
+  const shimla = calculateFare({ distanceKm: 382, durationMin: 8 * 60, pickupAt: day, drop: { lat: 31.1, lng: 77.17 } });
+  assert.equal(shimla.total, 4199);
   const manali = { lat: 32.25, lng: 77.18 };
   let f = calculateFare({ distanceKm: 540, durationMin: 11 * 60, pickupAt: day, drop: manali });
   assert.equal(f.total, 6999);
