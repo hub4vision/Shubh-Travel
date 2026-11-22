@@ -31,7 +31,7 @@ _Last updated: 23 Nov 2026 · keep this file current after every change (see CLA
 - [ ] Test ₹1 to **shubhcollection@axi** (handle may be wrong – Axis handles are @axl/@axisbank/@okaxis). Paytm QR already verified with a real ₹1.
 - [ ] CA to confirm GST for corporate monthly hire: 5% (reverse charge, client pays) vs 18% with ITC. Site/app invoices currently 5% forward charge.
 - [ ] Own photos of our cabs (yellow plate) – replace free-licence photos.
-- [ ] Render free plan sleeps and **wipes data on each deploy** → move to paid plan + disk (or managed Postgres) before real customers.
+- [ ] **Move to Hostinger (chosen 23 Nov 2026):** owner buys VPS KVM 1 (India, Ubuntu 24.04) + domain shubh-travel.com, adds the deploy SSH key; then Claude runs `scripts/deploy/setup-vps.sh` – see `HOSTING.md`. Fixes the Render free-plan data wipe.
 - [ ] Make GitHub repo private; set real SMTP (email OTP/receipts) and Meta WhatsApp tokens.
 - [ ] Udyam (MSME) registration – helps the 45-day payment rule with corporates.
 - [ ] Browser tab title still says "Dzire Cab Booking" (owner to decide).
@@ -62,6 +62,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 23 Nov 2026 | Chose Hostinger (domain + VPS); server setup/update scripts and HOSTING.md guide prepared |
 | 23 Nov 2026 | Airport tab with fixed fares; voice chat + call; home form tabs; saved ID + no second OTP for logged-in customers; mobile layout fixes; login/404 pages; site-wide review (no script errors on 14 routes) |
 | 22 Nov 2026 | Real Dzire photos, Our Car gallery, full-width Corporate page, automatic help chat, new footer, project docs/skills saved |
 | 22 Nov 2026 | Route photo slider + gallery; centred arrows; header aligned to page; "Book a GPS-tracked Car"; "Get your car fare" |
