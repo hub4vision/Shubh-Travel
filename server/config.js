@@ -127,6 +127,9 @@ module.exports = {
         extraPerKm: 14,          // beyond the last slab
         freeWaitPickupMin: 45,   // free waiting when we pick up from the airport (after the scheduled time / landing)
       },
+      maxStops: 3,             // stops between pickup and the final drop (one way / round trip)
+      stopCharge: 100,         // per stop, incl. GST; includes stopFreeWaitMin of waiting
+      stopFreeWaitMin: 10,
       routeRadiusKm: 20,
       routeKmTolerancePct: 15,
       seats: 4,

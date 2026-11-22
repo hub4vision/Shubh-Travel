@@ -16,6 +16,7 @@ export async function renderLive(main, token) {
       <p class="muted">Booking <b>${esc(d.bookingId)}</b>${d.rental ? ` · Hourly rental ${esc(d.rental)}` : ''}</p></div>
       <a class="btn btn-ghost btn-sm" href="tel:${esc(d.business.phone)}">📞 ${esc(d.business.name)} ${esc(d.business.phone)}</a></div>`;
     const trip = `<div class="card"><ul class="itin"><li>🟢 <div><b>Pickup</b><br>${esc(d.pickup.name)}<br><span class="small muted">${esc(fmtDT(d.pickupAt))}</span></div></li>
+      ${(d.stops || []).map((s, i) => `<li>🟣 <div><b>Stop ${i + 1}</b><br>${esc(s.name)}</div></li>`).join('')}
       <li>🔴 <div><b>${d.rental ? 'Final drop point' : 'Drop'}</b><br>${d.rental && d.drop.name === d.pickup.name ? 'Local use within Delhi NCR' : esc(d.drop.name)}</div></li></ul>
       ${d.vehicle ? `<dl class="kv mt"><dt>Cab</dt><dd>${esc(d.vehicle.model)} · <b>${esc(d.vehicle.number)}</b>${d.vehicle.color ? ` (${esc(d.vehicle.color)})` : ''}</dd>${d.vehicle.driverName ? `<dt>Driver</dt><dd>${esc(d.vehicle.driverName)}</dd>` : ''}</dl>` : ''}</div>`;
     const msg = {
@@ -38,6 +39,7 @@ export async function renderLive(main, token) {
       map = makeMap($('#lmap'), { scroll: true }); lay = {}; firstFit = true;
       lay.a = L.marker([d.pickup.lat, d.pickup.lng], { icon: icons.pickup() }).addTo(map).bindTooltip('Pickup');
       if (!(d.rental && d.drop.name === d.pickup.name)) lay.b = L.marker([d.drop.lat, d.drop.lng], { icon: icons.drop() }).addTo(map).bindTooltip('Drop');
+      (d.stops || []).forEach((s, i) => { lay['s' + i] = L.marker([s.lat, s.lng], { icon: L.divIcon({ className: 'stop-pin', html: `<span>${i + 1}</span>`, iconSize: [26, 26], iconAnchor: [13, 13] }) }).addTo(map).bindTooltip(`Stop ${i + 1}: ${s.name}`); });
       if (d.route?.length > 1) lay.r = L.polyline(d.route, { color: '#3b1fd1', weight: 5, opacity: 0.45, dashArray: '8 8' }).addTo(map);
     }
     if (d.trail?.length) { if (lay.t) lay.t.setLatLngs(d.trail); else lay.t = L.polyline(d.trail, { color: '#0f9d58', weight: 5 }).addTo(map); }

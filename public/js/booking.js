@@ -2,7 +2,7 @@ import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, place
 
 const STEPS = ['Trip & Fare', 'Passengers & Luggage', 'Contact & ID', 'Verify OTP', 'Payment'];
 const blank = () => ({
-  step: 0, from: null, to: null, pickupAt: '', tripType: 'oneway', days: 1, paxCount: 1, adults: 1, childAges: [], airportDir: 'to', terminal: 'T3', flight: '', rentalPackage: '8h80', billing: 'personal', companyId: '',
+  step: 0, from: null, to: null, stops: [], pickupAt: '', tripType: 'oneway', days: 1, paxCount: 1, adults: 1, childAges: [], airportDir: 'to', terminal: 'T3', flight: '', rentalPackage: '8h80', billing: 'personal', companyId: '',
   luggage: { large: 1, medium: 0, small: 1, weightKg: '', description: '' },
   passengers: [{ name: '', age: '', gender: '' }],
   customer: { name: '', phone: '', email: '', idType: 'aadhaar', idNumber: '' },
@@ -86,7 +86,7 @@ function drawCarResult() {
   const c = state.config, f = q.fare, rc = c.rateCard;
   const what = f.tripType === 'rental' ? `${esc(f.packageLabel)} included`
     : f.airport ? `${f.airport.dir === 'to' ? 'To' : 'From'} ${esc(f.airport.terminalName)} · ${Math.round(f.totalKm)} km`
-      : `${Math.round(f.totalKm)} km included · ~${mins(f.durationMin)}${f.tripType === 'roundtrip' ? ` · round trip, ${f.days} day(s)` : ''}`;
+      : `${Math.round(f.totalKm)} km included · ~${mins(f.durationMin)}${f.stops ? ` · via ${f.stops} stop${f.stops > 1 ? 's' : ''}` : ''}${f.tripType === 'roundtrip' ? ` · round trip, ${f.days} day(s)` : ''}`;
   box.innerHTML = `<div class="trust-strip"><span>✔ Verified drivers</span><span>🛰️ Live GPS tracking</span><span>🔒 Fixed fare · GST included</span></div>
     <div class="car-res">
       <img src="/img/car/dzire-1.jpg" alt="Maruti Suzuki Dzire" loading="lazy">
@@ -119,6 +119,7 @@ function drawMap() {
   const A = air ? bk.quote.from : bk.from, B = air ? bk.quote.to : bk.to;
   if (A) layers.a = L.marker([A.lat, A.lng], { icon: icons.pickup() }).addTo(map).bindTooltip('Pickup: ' + A.name);
   if (B) layers.b = L.marker([B.lat, B.lng], { icon: icons.drop() }).addTo(map).bindTooltip('Drop: ' + B.name);
+  stopsBody().forEach((s, i) => { layers['s' + i] = L.marker([s.lat, s.lng], { icon: L.divIcon({ className: 'stop-pin', html: `<span>${i + 1}</span>`, iconSize: [26, 26], iconAnchor: [13, 13] }) }).addTo(map).bindTooltip(`Stop ${i + 1}: ${s.name}`); });
   if (bk.quote?.route?.geometry?.length) layers.r = L.polyline(bk.quote.route.geometry, { color: '#3b1fd1', weight: 5, opacity: 0.8 }).addTo(map);
   fitAll(map, [layers.a, layers.b, layers.r]);
   const ri = $('#routeInfo');
@@ -127,6 +128,7 @@ function drawMap() {
     : 'Tip: tap “Pick on map” then tap the map to set an exact point.';
 }
 
+const stopsBody = () => (['oneway', 'roundtrip'].includes(bk.tripType) ? (bk.stops || []).filter(Boolean) : []);
 const airBody = () => (bk.tripType === 'airport' ? { airportDir: bk.airportDir, terminal: bk.terminal, flight: bk.flight || undefined } : {});
 
 let quoteSeq = 0;
@@ -138,7 +140,7 @@ const requote = debounce(async () => {
   const seq = ++quoteSeq;
   $('#farePanel').innerHTML = '<h3>Fare details</h3><p class="mt"><span class="spinner"></span> Calculating route & fare…</p>';
   try {
-    const q = await api('/api/quote', { method: 'POST', body: { from: bk.from || undefined, to: bk.to || undefined, pickupAt: fromLocalInput(bk.pickupAt), tripType: bk.tripType, days: bk.days, rentalPackage: rental ? bk.rentalPackage : undefined, passengers: bk.paxCount, luggage: bk.luggage, ...airBody() } });
+    const q = await api('/api/quote', { method: 'POST', body: { from: bk.from || undefined, to: bk.to || undefined, pickupAt: fromLocalInput(bk.pickupAt), tripType: bk.tripType, days: bk.days, rentalPackage: rental ? bk.rentalPackage : undefined, passengers: bk.paxCount, luggage: bk.luggage, stops: stopsBody(), ...airBody() } });
     if (seq !== quoteSeq) return;
     bk.quote = q; if (err) err.hidden = true;
   } catch (e) {
@@ -190,7 +192,9 @@ function stepTrip(el) {
         <span class="inline-actions"><button type="button" id="gps">◎ Use my location</button><button type="button" data-pick="from">📌 Pick on map</button></span></label>
       <label class="f">${bk.tripType === 'rental' ? 'Final drop point <span class="hint">optional – leave empty if you return to the pickup point</span>' : 'Drop location'}
         <div class="ac"><input id="to" autocomplete="off" placeholder="${bk.tripType === 'rental' ? 'e.g. back to pickup, or another NCR address' : 'e.g. Gurugram Cyber City'}" value="${esc(bk.to?.name || '')}"></div>
-        <span class="inline-actions"><button type="button" data-pick="to">📌 Pick on map</button><button type="button" id="swap">⇅ Swap</button></span></label>`}
+        <span class="inline-actions"><button type="button" data-pick="to">📌 Pick on map</button><button type="button" id="swap">⇅ Swap</button></span></label>
+      ${['oneway', 'roundtrip'].includes(bk.tripType) ? `<div class="stops">${(bk.stops || []).map((s, i) => `<div class="stop-row"><span class="stop-no">${i + 1}</span><div class="ac" style="flex:1"><input data-stop="${i}" autocomplete="off" placeholder="Stop ${i + 1} on the way" value="${esc(s?.name || '')}"></div><button type="button" class="stop-x" data-delstop="${i}" aria-label="Remove stop ${i + 1}">✕</button></div>`).join('')}
+        ${(bk.stops || []).length < rc.maxStops ? `<button type="button" class="linkbtn small" id="addStop">+ Add a stop on the way <span class="muted">(max ${rc.maxStops} · ₹${rc.stopCharge} each, ${rc.stopFreeWaitMin} min wait included)</span></button>` : ''}</div>` : ''}`}
       <div class="f"><span>Pickup date & time (IST)</span><div id="when"></div></div>
       <div class="grid g2" ${bk.tripType === 'roundtrip' ? '' : 'hidden'}>
         <label class="f" id="daysWrap">Number of days ${stepper('days', bk.days, 1, 15)}</label>
@@ -217,6 +221,12 @@ function stepTrip(el) {
   </div>`;
 
   if ($('#from')) placeInput($('#from'), (p) => { bk.from = p; saveDraft(); requote(); });
+  $$('[data-stop]', el).forEach((inp) => {
+    placeInput(inp, (p) => { bk.stops[+inp.dataset.stop] = p; saveDraft(); requote(); });
+    inp.addEventListener('input', () => { if (!inp.value.trim() && bk.stops[+inp.dataset.stop]) { bk.stops[+inp.dataset.stop] = null; saveDraft(); requote(); } });
+  });
+  if ($('#addStop')) $('#addStop').onclick = () => { bk.stops = [...(bk.stops || []), null]; saveDraft(); stepTrip(el); setTimeout(() => $(`[data-stop="${bk.stops.length - 1}"]`)?.focus(), 50); };
+  $$('[data-delstop]', el).forEach((b) => b.onclick = () => { bk.stops.splice(+b.dataset.delstop, 1); saveDraft(); stepTrip(el); requote(); });
   if ($('#to')) placeInput($('#to'), (p) => { bk.to = p; saveDraft(); requote(); });
   $$('[data-tt]', el).forEach((b) => b.onclick = () => {
     const was = bk.tripType; bk.tripType = b.dataset.tt;
@@ -286,6 +296,8 @@ function stepTrip(el) {
       location.hash = '#/login?next=/book';
       return;
     }
+    const emptyStop = (bk.stops || []).findIndex((s) => !s);
+    if (['oneway', 'roundtrip'].includes(bk.tripType) && emptyStop >= 0) return fail(`Choose stop ${emptyStop + 1} from the suggestions, or remove it (✕).`);
     const noAge = bk.childAges.findIndex((a) => a === '' || a == null);
     if (noAge >= 0) return fail(`Choose the age of child ${noAge + 1}.`);
     syncPax();
@@ -403,7 +415,7 @@ function stepContact(el) {
       const r = await api('/api/bookings', { method: 'POST', admin: bk.source === 'phone', body: {
         from: bk.from, to: bk.to, pickupAt: fromLocalInput(bk.pickupAt), tripType: bk.tripType, days: bk.days,
         luggage: bk.luggage, passengers: bk.passengers, customer: c, notes: bk.notes, idDoc, source: bk.source,
-        rentalPackage: bk.tripType === 'rental' ? bk.rentalPackage : undefined, billing: bk.billing, companyId: bk.companyId || undefined, ...airBody(),
+        rentalPackage: bk.tripType === 'rental' ? bk.rentalPackage : undefined, billing: bk.billing, companyId: bk.companyId || undefined, stops: stopsBody(), ...airBody(),
         useSavedId: useSaved || undefined, saveId: lockContact ? $('#saveId')?.checked !== false : undefined,
       } });
       bk.booking = r;

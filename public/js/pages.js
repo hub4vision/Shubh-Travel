@@ -98,6 +98,8 @@ export function renderHome(main) {
         <div class="f" data-only="airport" hidden><div class="seg" role="group" aria-label="Airport direction"><button type="button" data-qdir="to" class="on">🛫 To airport</button><button type="button" data-qdir="from">🛬 From airport</button></div></div>
         <label class="f"><span id="qfl">Pickup</span><div class="ac"><input id="qf" autocomplete="off" placeholder="Area, landmark or address…"></div></label>
         <label class="f" data-hide="airport rental">Drop<div class="ac"><input id="qt" autocomplete="off" placeholder="Where to? e.g. Agra, Gurugram"></div></label>
+        <div class="stops" data-hide="airport rental" id="qstops"></div>
+        <button type="button" class="linkbtn small" data-hide="airport rental" id="qaddstop" style="justify-self:start">+ Add a stop on the way</button>
         <label class="f" data-only="airport" hidden>Terminal<select id="qterm">${c.rateCard.airport.terminals.map((t) => `<option value="${t.key}">${esc(t.name)} – ${esc(t.note)}</option>`).join('')}</select></label>
         <label class="f" data-only="rental" hidden>Package<select id="qpkg">${c.rateCard.rentalPackages.map((p) => `<option value="${p.key}" ${p.key === '8h80' ? 'selected' : ''}>${p.hours} hrs / ${p.km} km – ${inr(p.price)}</option>`).join('')}</select></label>
         <div class="f"><span>Pickup date & time (IST)</span><div id="qw"></div></div>
@@ -145,7 +147,13 @@ export function renderHome(main) {
       <div class="row mt"><a class="btn" href="#/fleet">View car details</a><a class="btn btn-ghost" href="#/fares">Fare chart</a></div></div></div>
   </section>`;
   fillCarCredits();
-  const q = { from: null, to: null, tt: 'oneway', dir: 'to' };
+  const q = { from: null, to: null, tt: 'oneway', dir: 'to', stops: [] };
+  const drawStops = () => {
+    $('#qstops').innerHTML = q.stops.map((st, i) => `<div class="stop-row"><span class="stop-no">${i + 1}</span><div class="ac" style="flex:1"><input data-qstop="${i}" autocomplete="off" placeholder="Stop ${i + 1} on the way" value="${esc(st?.name || '')}"></div><button type="button" class="stop-x" data-qdel="${i}" aria-label="Remove stop">✕</button></div>`).join('');
+    $$('[data-qstop]').forEach((inp) => placeInput(inp, (p) => { q.stops[+inp.dataset.qstop] = p; }));
+    $$('[data-qdel]').forEach((b) => b.onclick = () => { q.stops.splice(+b.dataset.qdel, 1); drawStops(); });
+    $('#qaddstop').hidden = q.stops.length >= (c.rateCard.maxStops || 3) || ['airport', 'rental'].includes(q.tt);
+  };
   placeInput($('#qf'), (p) => (q.from = p));
   placeInput($('#qt'), (p) => (q.to = p));
   const w = dateTimePicker($('#qw'), { value: toLocalInput(new Date(Date.now() + 2 * 3600000)), label: 'Pickup date & time' });
@@ -170,6 +178,7 @@ export function renderHome(main) {
     $$('[data-qage]').forEach((s, i) => { if (cur[i] != null) s.value = cur[i]; });
   };
   $('#qad').onchange = paxChange; $('#qch').onchange = paxChange;
+  $('#qaddstop').onclick = () => { if (q.stops.length >= (c.rateCard.maxStops || 3)) return toast('Up to 3 stops', true); q.stops.push(null); drawStops(); $(`[data-qstop="${q.stops.length - 1}"]`)?.focus(); };
   form.onsubmit = (e) => {
     e.preventDefault();
     const childAges = $$('[data-qage]').map((s) => s.value);
@@ -181,7 +190,10 @@ export function renderHome(main) {
     const base = { tripType: q.tt, pickupAt: w.value, ...pax };
     if (q.tt === 'airport') prefillTrip({ ...base, airportDir: q.dir, terminal: $('#qterm').value, from: q.dir === 'to' ? q.from : null, to: q.dir === 'from' ? q.from : null });
     else if (q.tt === 'rental') prefillTrip({ ...base, from: q.from, to: null, rentalPackage: $('#qpkg').value });
-    else prefillTrip({ ...base, from: q.from, to: q.to });
+    else {
+      if (q.stops.some((st) => !st)) return toast('Pick each stop from the suggestions, or remove it', true);
+      prefillTrip({ ...base, from: q.from, to: q.to, stops: q.stops });
+    }
     location.hash = '#/book';
   };
 }
@@ -334,6 +346,7 @@ export async function renderBooking(main, id) {
         <div class="card"><h3 class="mb">Route itinerary</h3>
           <ul class="itin"><li>🟢 <div><b>Pickup</b><br>${esc(b.pickup.name)}<br><span class="small muted">${esc(fmtDT(b.pickupAt))}</span></div></li>
           ${(b.route?.steps || []).map((s) => `<li>↪ <div>${esc(s.maneuver.replace(/^(\w)/, (m) => m.toUpperCase()))} – ${esc(s.name)}</div><span class="km">${s.km} km</span></li>`).join('')}
+          ${(b.route?.stops || []).map((s, i) => `<li>🟣 <div><b>Stop ${i + 1}</b><br>${esc(s.name)}</div></li>`).join('')}
           <li>🔴 <div><b>Drop</b><br>${esc(b.drop.name)}<br><span class="small muted">${b.rental ? 'Final drop point (rental)' : `${b.distanceKm} km · ~${mins(b.durationMin)} drive${b.tripType === 'roundtrip' ? ` · round trip, ${b.days} day(s)` : ''}`}</span></div></li>
           ${b.fare?.airport ? `<li>✈️ <div><b>Airport transfer – ${b.fare.airport.dir === 'to' ? 'to' : 'from'} ${esc(b.fare.airport.terminalName)}</b><br><span class="small muted">${b.fare.airport.flight ? `Flight ${esc(b.fare.airport.flight)} · ` : ''}${b.fare.airport.freeWaitMin} min free waiting</span></div></li>` : ''}</ul></div>
       </div>
@@ -493,7 +506,7 @@ export async function renderInvoice(main, id) {
         company ? ['Customer (company)', `<b>${esc(v.buyer.name)}</b>${v.buyer.gstin ? `<br>GSTIN ${esc(v.buyer.gstin)}` : ''}${v.buyer.address ? `<br><span class="small muted">${esc(v.buyer.address)}${v.buyer.state ? `, ${esc(v.buyer.state)}` : ''}</span>` : ''}`] : ['Customer name', esc(b.customer.name)],
         company && ['Traveller', esc(b.customer.name)],
         ['Customer pick-up address', esc(b.pickup.name)],
-        ['Trip', `${esc(f.carName)} · ${b.rental ? `Hourly rental ${esc(b.rental.label)}` : f.airport ? `Airport transfer ${f.airport.dir === 'to' ? 'to' : 'from'} ${esc(f.airport.terminalName)}${f.airport.flight ? ` (flight ${esc(f.airport.flight)})` : ''}` : `${b.tripType === 'roundtrip' ? `Round trip (${b.days} day)` : 'One way'} to ${esc(dropName)}`} · ${esc(paxFromList(b.passengers))}`],
+        ['Trip', `${esc(f.carName)} · ${b.rental ? `Hourly rental ${esc(b.rental.label)}` : f.airport ? `Airport transfer ${f.airport.dir === 'to' ? 'to' : 'from'} ${esc(f.airport.terminalName)}${f.airport.flight ? ` (flight ${esc(f.airport.flight)})` : ''}` : `${b.tripType === 'roundtrip' ? `Round trip (${b.days} day)` : 'One way'} to ${esc(dropName)}${(b.route?.stops || []).length ? ` via ${(b.route.stops).map((x) => esc(x.name)).join(', ')}` : ''}`} · ${esc(paxFromList(b.passengers))}`],
       ])}
       <h3 class="mt">Bill details</h3>
       ${billRows(f.lines, f.subtotal, v.tax, f.roundOff, f.total, f.gstIncluded)}

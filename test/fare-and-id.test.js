@@ -118,3 +118,21 @@ test('airport transfer: fixed price by distance band, night charge, terminal req
   assert.equal(f.total, 1449 + 11 * 14 + 250); assert.equal(f.airport.freeWaitMin, 45); assert.equal(f.airport.flight, 'AI101');
   assert.throws(() => calculateFare({ tripType: 'airport', airportTrip: { dir: 'to', terminal: 'T9' }, distanceKm: 20, pickupAt: day }));
 });
+
+test('stops: route km through stops + stop charge; fixed route price not used with stops', () => {
+  const { calculateFare } = require('../server/fare');
+  const day = '2026-12-05T10:00:00+05:30';
+  const direct = calculateFare({ distanceKm: 20, durationMin: 50, pickupAt: day });
+  const two = calculateFare({ distanceKm: 26, durationMin: 70, pickupAt: day, stops: 2 });
+  assert.equal(two.stops, 2);
+  assert.equal(two.lines.find((l) => /Stops/.test(l.label)).amount, 200);
+  assert.equal(two.total, 100 + 24 * 13 + 70 * 1.5 + 200);
+  assert.ok(two.total > direct.total);
+  const manali = { lat: 32.25, lng: 77.18 };
+  const fixed = calculateFare({ distanceKm: 540, durationMin: 11 * 60, pickupAt: day, drop: manali });
+  const viaStop = calculateFare({ distanceKm: 560, durationMin: 12 * 60, pickupAt: day, drop: manali, stops: 1 });
+  assert.equal(fixed.fixedRoute, 'manali');
+  assert.equal(viaStop.total, 6999 + 100);                       // never below the fixed price, plus the stop
+  const longVia = calculateFare({ distanceKm: 700, durationMin: 13 * 60, pickupAt: day, drop: manali, stops: 1 });
+  assert.equal(longVia.total, 700 * 11 + 600 + 100);             // per-km when that is higher
+});

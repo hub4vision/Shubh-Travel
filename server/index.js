@@ -265,11 +265,15 @@ function parseTrip(body) {
   if (pickupAt.getTime() < Date.now() + 30 * 60000) throw bad('Pickup time must be at least 30 minutes from now');
   if (pickupAt.getTime() > Date.now() + 90 * 864e5) throw bad('Bookings can be made up to 90 days in advance');
   const tripType = ['roundtrip', 'rental'].includes(body.tripType) ? body.tripType : 'oneway';
+  // Stops between pickup and the final drop (one way / round trip), in the order given
+  const rawStops = rental ? [] : (Array.isArray(body.stops) ? body.stops.filter((x) => x && x.name) : []);
+  if (rawStops.length > cfg.rateCard.dzire.maxStops) throw bad(`You can add up to ${cfg.rateCard.dzire.maxStops} stops`);
+  const stops = rawStops.map((x, i) => parsePlace(x, `Stop ${i + 1}`));
   const days = rental ? 1 : Math.min(15, Math.max(1, parseInt(body.days, 10) || 1));
   const lug = body.luggage || {};
   const n = (x) => Math.min(10, Math.max(0, parseInt(x, 10) || 0));
   const luggage = { large: n(lug.large), medium: n(lug.medium), small: n(lug.small), weightKg: Math.min(200, Math.max(0, Number(lug.weightKg) || 0)), description: String(lug.description || '').slice(0, 300) };
-  return { from, to, pickupAt, tripType, days, luggage, car: 'dzire', rentalPackage };
+  return { from, to, pickupAt, tripType, days, luggage, car: 'dzire', rentalPackage, stops };
 }
 
 // Airport transfer: one end is an IGI terminal (coordinates from our config, never from the client), the other a Delhi NCR address.
@@ -300,11 +304,11 @@ async function quote(trip, passengers) {
     // No fixed route for a rental. If a drop point is given, show it for the driver's planning.
     const sameSpot = geo.haversineKm(trip.from, trip.to) < 0.3;
     route = sameSpot ? { source: 'rental', distanceKm: 0, durationMin: 0, geometry: [[trip.from.lat, trip.from.lng]], steps: [] } : { ...(await geo.getRoute(trip.from, trip.to)), source: 'rental' };
-  } else route = await geo.getRoute(trip.from, trip.to);
+  } else route = await geo.getRoute(trip.from, trip.to, trip.stops || []);
   const fare = calculateFare({
     distanceKm: route.distanceKm, durationMin: route.durationMin, pickupAt: trip.pickupAt.toISOString(),
     tripType: trip.tripType, days: trip.days, airport: trip.from.airport || trip.to.airport, drop: { lat: trip.to.lat, lng: trip.to.lng },
-    luggage: trip.luggage, passengers, car: trip.car, rentalPackage: trip.rentalPackage, airportTrip: trip.airportTrip,
+    luggage: trip.luggage, passengers, car: trip.car, rentalPackage: trip.rentalPackage, airportTrip: trip.airportTrip, stops: (trip.stops || []).length,
   });
   return { route, fare };
 }
@@ -399,7 +403,7 @@ app.post('/api/quote', wrap(async (req, res) => {
   rateLimit('quote:' + req.ip, 60, 60000);
   const trip = parseTrip(req.body);
   const { route, fare } = await quote(trip, Number(req.body.passengers) || 1);
-  res.json({ from: trip.from, to: trip.to, pickupAt: trip.pickupAt, route, fare });
+  res.json({ from: trip.from, to: trip.to, stops: trip.stops || [], pickupAt: trip.pickupAt, route, fare });
 }));
 
 // UPI QR for one of our accounts.
@@ -518,7 +522,7 @@ app.post('/api/bookings', wrap(async (req, res) => {
     id, accessToken, 'otp_pending', admin && body.source === 'phone' ? 'phone' : 'web',
     trip.from.name, trip.from.lat, trip.from.lng, trip.to.name, trip.to.lat, trip.to.lng, trip.from.airport || trip.to.airport ? 1 : 0,
     trip.pickupAt.toISOString(), trip.tripType, trip.days, trip.car, fare.distanceKm, fare.durationMin, route.source,
-    JSON.stringify({ geometry: route.geometry, steps: route.steps }), JSON.stringify(fare), fare.total,
+    JSON.stringify({ geometry: route.geometry, steps: route.steps, stops: trip.stops || [] }), JSON.stringify(fare), fare.total,
     encPII(name), encPII(V.normPhone(c.phone)), encPII(String(c.email).trim().toLowerCase()), idType, sec.encrypt(idNorm), V.maskId(idType, idNorm),
     idCheck.ok ? 1 : 0, docFile, encPII(JSON.stringify(passengers)), JSON.stringify(trip.luggage), encPII(String(body.notes || '').slice(0, 500)),
     cust ? cust.id : null, phoneHash(c.phone), emailHash(c.email), trip.rentalPackage, company ? company.id : null, company ? 'company' : 'personal');
@@ -739,7 +743,7 @@ const etaMin = (a, b) => Math.round(((geo.haversineKm(a, b) * 1.35) / 25) * 60);
 
 app.get('/api/bookings/:id/track', (req, res) => {
   const b = authBooking(req);
-  const base = { status: b.status, pickup: { lat: b.pickup_lat, lng: b.pickup_lng, name: b.pickup_name }, drop: { lat: b.drop_lat, lng: b.drop_lng, name: b.drop_name }, route: J(b.route_json, {}).geometry || [] };
+  const base = { status: b.status, pickup: { lat: b.pickup_lat, lng: b.pickup_lng, name: b.pickup_name }, drop: { lat: b.drop_lat, lng: b.drop_lng, name: b.drop_name }, route: J(b.route_json, {}).geometry || [], stops: J(b.route_json, {}).stops || [] };
   if (!b.vehicle_id || !['assigned', 'on_trip', 'completed'].includes(b.status)) return res.json({ ...base, vehicle: null, message: 'Live tracking starts once a cab is assigned to your booking.' });
   const v = db.prepare('SELECT number, model, color, driver_name, driver_phone FROM vehicles WHERE id = ?').get(b.vehicle_id);
   const since = b.trip_started_at ? Date.parse(b.trip_started_at) - 30 * 60000 : Date.now() - 60 * 60000;
@@ -842,7 +846,7 @@ app.get('/api/live/:token', (req, res) => {
     bookingId: b.id, state: w.state, activeFrom: w.activeFrom, status: b.status, statusLabel: STATUS_LABELS[b.status],
     pickupAt: b.pickup_at, pickup: { name: b.pickup_name, lat: b.pickup_lat, lng: b.pickup_lng },
     drop: { name: b.drop_name, lat: b.drop_lat, lng: b.drop_lng }, rental: b.trip_type === 'rental' ? f.packageLabel : null,
-    route: J(b.route_json, {}).geometry || [], business: { name: cfg.business.name, phone: cfg.business.phone },
+    route: J(b.route_json, {}).geometry || [], stops: (J(b.route_json, {}).stops || []).map(({ name, lat, lng }) => ({ name, lat, lng })), business: { name: cfg.business.name, phone: cfg.business.phone },
     vehicle: v ? { number: v.number, model: v.model, color: v.color, driverName: (v.driver_name || '').split(' ')[0] } : null,
   };
   if (w.state === 'active' && v) {

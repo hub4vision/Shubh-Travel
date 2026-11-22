@@ -162,6 +162,9 @@ function calculateFare(p) {
   let subtotal = 0;
   const add = (label, amount, note) => { amount = r2(amount); if (amount) { lines.push({ label, amount, note }); subtotal += amount; } };
 
+  const stops = Math.max(0, Math.min(rc.maxStops || 3, parseInt(p.stops, 10) || 0));
+  // Popular route to the final drop: direct trips get the fixed price (unless the route is much longer);
+  // with stops the fare is never below the fixed price – the higher of fixed and per-km (through every stop) – plus the stop charge
   const route = tripType === 'oneway' && p.drop ? popularRoute(rc, p.drop) : null;
   let fixedNote = null;
   if (outstation) {
@@ -170,9 +173,9 @@ function calculateFare(p) {
     const daDays = tripType === 'roundtrip' ? days : Math.max(1, Math.ceil(durationMin / (rc.drivingHoursPerDay * 60)));
     const perKm = billableKm * rc.outstationPerKm + rc.driverAllowancePerDay * daDays;
     // The card price holds unless the actual route is much longer than the card's distance
-    if (route && totalKm <= route.km * (1 + rc.routeKmTolerancePct / 100)) {
-      add(`Fixed route fare – Delhi NCR → ${route.to}`, route.price, `one way, driver allowance included${route.hill ? ' (hill route)' : ''}`);
-      fixedNote = `Fixed one-way price from Delhi NCR to ${route.to}: ₹${route.price}.`;
+    if (route && (stops ? route.price >= perKm : totalKm <= route.km * (1 + rc.routeKmTolerancePct / 100))) {
+      add(`Fixed route fare – Delhi NCR → ${route.to}${stops ? ' (via your stops)' : ''}`, route.price, `one way, driver allowance included${route.hill ? ' (hill route)' : ''}`);
+      fixedNote = `Fixed one-way price from Delhi NCR to ${route.to}: ₹${route.price}${stops ? ', plus stops' : ''}.`;
     } else {
       add('Distance charge', billableKm * rc.outstationPerKm, `${r2(billableKm)} km × ₹${rc.outstationPerKm}/km${billableKm > totalKm ? ` (min ${rc.outstationMinKm} km/day)` : ''}`);
       add('Driver allowance', rc.driverAllowancePerDay * daDays, tripType === 'roundtrip' ? `${daDays} day(s) × ₹${rc.driverAllowancePerDay}` : `₹${rc.driverAllowancePerDay} per ${rc.drivingHoursPerDay} h of driving × ${daDays}`);
@@ -184,12 +187,13 @@ function calculateFare(p) {
     add('Ride time charge', durationMin * rc.perMinute, `${Math.round(durationMin)} min × ₹${rc.perMinute}/min`);
     if (subtotal < rc.minFare) add('Minimum fare adjustment', rc.minFare - subtotal, `minimum fare ₹${rc.minFare}`);
   }
+  if (stops) add(`Stops on the way (${stops})`, stops * rc.stopCharge, `${stops} × ₹${rc.stopCharge}, each includes ${rc.stopFreeWaitMin} min waiting`);
   if (isNight(pickup, rc)) add('Night charge', rc.nightCharge, `pickup between ${rc.nightStartHour}:00 and 0${rc.nightEndHour}:00`);
   if (p.airport) add('Airport entry / parking', rc.airportCharge);
   if (extraBags) add('Extra luggage', extraBags * rc.extraLuggagePerBag, `${extraBags} bag(s) × ₹${rc.extraLuggagePerBag}`);
 
   return finish(rc, {
-    car, carName: rc.name, tripType, days, outstation, fixedRoute: route && fixedNote ? route.key : undefined,
+    car, carName: rc.name, tripType, days, outstation, stops, fixedRoute: route && fixedNote ? route.key : undefined,
     distanceKm: r2(distanceKm), totalKm: r2(totalKm), durationMin: Math.round(durationMin),
   }, lines, subtotal, warnings, [
     ...(fixedNote ? [fixedNote] : []),
