@@ -7,35 +7,49 @@ const V = require('../server/validate');
 const day = '2026-12-01T10:00:00';
 const night = '2026-12-01T23:30:00';
 
-test('city trip: base + km + time + GST', () => {
+test('city trip: base + km + time, GST included in the price', () => {
   const f = calculateFare({ distanceKm: 20, durationMin: 50, pickupAt: day });
-  // 100 + 18*13 + 50*1.5 = 100 + 234 + 75 = 409; GST 5% = 20.45 → 429
-  assert.equal(f.subtotal, 409);
-  assert.equal(f.gst, 20.45);
-  assert.equal(f.total, 429);
+  // 100 + 18*13 + 50*1.5 = 409 incl. GST → taxable 409/1.05 = 389.52, GST 19.48
+  assert.equal(f.total, 409);
+  assert.equal(f.gstIncluded, true);
+  assert.equal(f.subtotal, 389.52);
+  assert.equal(f.gst, 19.48);
   assert.equal(f.outstation, false);
 });
 
 test('minimum fare applies on short trips', () => {
   const f = calculateFare({ distanceKm: 3, durationMin: 10, pickupAt: day });
-  assert.equal(f.subtotal, 350);
+  assert.equal(f.total, 350);
 });
 
-test('night surcharge and airport charge', () => {
+test('flat night charge and airport charge', () => {
   const f = calculateFare({ distanceKm: 20, durationMin: 50, pickupAt: night, airport: true });
-  // 409 * 1.25 = 511.25 + 150 = 661.25
-  assert.equal(f.subtotal, 661.25);
+  assert.equal(f.lines.find((l) => l.label === 'Night charge').amount, 250);
+  assert.equal(f.total, 409 + 250 + 150);
 });
 
-test('outstation one-way uses outstation per-km + driver allowance', () => {
-  const f = calculateFare({ distanceKm: 230, durationMin: 240, pickupAt: day });
+test('outstation one-way: per-km + driver allowance per started 12 h of driving', () => {
+  let f = calculateFare({ distanceKm: 230, durationMin: 240, pickupAt: day });
   assert.equal(f.outstation, true);
-  assert.equal(f.subtotal, 230 * 11 + 300);
+  assert.equal(f.total, 230 * 11 + 300);
+  f = calculateFare({ distanceKm: 820, durationMin: 14 * 60, pickupAt: day }); // Varanasi-type long drive
+  assert.equal(f.total, 820 * 11 + 600);
 });
 
 test('round trip enforces minimum km per day', () => {
   const f = calculateFare({ distanceKm: 60, durationMin: 90, pickupAt: day, tripType: 'roundtrip', days: 2 });
-  assert.equal(f.subtotal, 500 * 11 + 600);
+  assert.equal(f.total, 500 * 11 + 600);
+});
+
+test('popular route: fixed price when higher than per-km, else per-km', () => {
+  const manali = { lat: 32.25, lng: 77.18 };
+  let f = calculateFare({ distanceKm: 540, durationMin: 11 * 60, pickupAt: day, drop: manali });
+  assert.equal(f.total, 6999);
+  assert.equal(f.fixedRoute, 'manali');
+  f = calculateFare({ distanceKm: 700, durationMin: 13 * 60, pickupAt: day, drop: manali }); // much longer actual route
+  assert.equal(f.total, 700 * 11 + 600);
+  f = calculateFare({ distanceKm: 540, durationMin: 11 * 60, pickupAt: day, drop: manali, tripType: 'roundtrip', days: 3 });
+  assert.equal(f.fixedRoute, undefined);
 });
 
 test('luggage over allowance is charged, over capacity rejected', () => {
@@ -84,11 +98,11 @@ test('mobile numbers: +91/0 prefixes stripped, numbers starting with 91 stay val
 test('hourly rental: package price, night allowance, extra km/hours with grace', () => {
   const { calculateFare, rentalExtras } = require('../server/fare');
   const day = calculateFare({ tripType: 'rental', rentalPackage: '8h80', pickupAt: '2026-12-05T10:00:00+05:30' });
-  assert.equal(day.lines.length, 1); assert.equal(day.subtotal, 2199); assert.equal(day.total, 2309);
+  assert.equal(day.lines.length, 1); assert.equal(day.total, 2199); assert.equal(day.gstIncluded, true);
   const eve = calculateFare({ tripType: 'rental', rentalPackage: '4h40', pickupAt: '2026-12-05T19:30:00+05:30' });
   assert.ok(eve.lines.some((l) => l.label === 'Driver night allowance' && l.amount === 300));
   assert.throws(() => calculateFare({ tripType: 'rental', rentalPackage: 'nope', pickupAt: '2026-12-05T10:00:00+05:30' }));
   assert.equal(rentalExtras({ rentalPackage: '8h80', actualKm: 80, actualHours: 8.25 }).total, 0);   // within 15 min grace
   const ex = rentalExtras({ rentalPackage: '8h80', actualKm: 96.4, actualHours: 9.3 });
-  assert.equal(ex.extraKm, 17); assert.equal(ex.extraHours, 2); assert.equal(ex.subtotal, 588); assert.equal(ex.total, 617);
+  assert.equal(ex.extraKm, 17); assert.equal(ex.extraHours, 2); assert.equal(ex.total, 588); assert.equal(ex.linesTotal, 588);
 });

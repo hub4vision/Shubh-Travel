@@ -279,7 +279,7 @@ async function quote(trip, passengers) {
   } else route = await geo.getRoute(trip.from, trip.to);
   const fare = calculateFare({
     distanceKm: route.distanceKm, durationMin: route.durationMin, pickupAt: trip.pickupAt.toISOString(),
-    tripType: trip.tripType, days: trip.days, airport: trip.from.airport || trip.to.airport,
+    tripType: trip.tripType, days: trip.days, airport: trip.from.airport || trip.to.airport, drop: { lat: trip.to.lat, lng: trip.to.lng },
     luggage: trip.luggage, passengers, car: trip.car, rentalPackage: trip.rentalPackage,
   });
   return { route, fare };

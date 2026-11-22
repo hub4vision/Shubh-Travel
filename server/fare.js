@@ -42,6 +42,12 @@ function luggageCheck(p, rc, warnings) {
 
 function finish(rc, base, lines, subtotal, warnings, notes) {
   subtotal = r2(subtotal);
+  if (rc.pricesIncludeGst) {
+    // Line amounts already include GST: split the total into taxable value + GST for the invoice.
+    const total = Math.round(subtotal);
+    const taxable = r2(total * 100 / (100 + rc.gstPct));
+    return { ...base, lines, gstIncluded: true, linesTotal: subtotal, subtotal: taxable, gstPct: rc.gstPct, gst: r2(total - taxable), roundOff: 0, total, warnings, notes };
+  }
   const gst = r2(subtotal * rc.gstPct / 100);
   const total = Math.round(subtotal + gst);
   return { ...base, lines, subtotal, gstPct: rc.gstPct, gst, roundOff: r2(total - subtotal - gst), total, warnings, notes };
@@ -118,10 +124,20 @@ function calculateFare(p) {
   let subtotal = 0;
   const add = (label, amount, note) => { amount = r2(amount); if (amount) { lines.push({ label, amount, note }); subtotal += amount; } };
 
+  const route = tripType === 'oneway' && p.drop ? popularRoute(rc, p.drop) : null;
+  let fixedNote = null;
   if (outstation) {
     const billableKm = tripType === 'roundtrip' ? Math.max(totalKm, rc.outstationMinKm * days) : totalKm;
-    add('Distance charge', billableKm * rc.outstationPerKm, `${r2(billableKm)} km × ₹${rc.outstationPerKm}/km${billableKm > totalKm ? ` (min ${rc.outstationMinKm} km/day)` : ''}`);
-    add('Driver allowance', rc.driverAllowancePerDay * days, `${days} day(s) × ₹${rc.driverAllowancePerDay}`);
+    // One way: driver allowance per started 12 h of driving (a 14 h drive to Manali = 2 allowances)
+    const daDays = tripType === 'roundtrip' ? days : Math.max(1, Math.ceil(durationMin / (rc.drivingHoursPerDay * 60)));
+    const perKm = billableKm * rc.outstationPerKm + rc.driverAllowancePerDay * daDays;
+    if (route && route.price > perKm) {
+      add(`Fixed route fare – Delhi NCR → ${route.to}`, route.price, `one way, driver allowance included${route.hill ? ' (hill route)' : ''}`);
+      fixedNote = `Fixed one-way price to ${route.to}: ₹${route.price} (or the per-km fare if higher).`;
+    } else {
+      add('Distance charge', billableKm * rc.outstationPerKm, `${r2(billableKm)} km × ₹${rc.outstationPerKm}/km${billableKm > totalKm ? ` (min ${rc.outstationMinKm} km/day)` : ''}`);
+      add('Driver allowance', rc.driverAllowancePerDay * daDays, `${daDays} ${tripType === 'roundtrip' ? 'day' : `× ${rc.drivingHoursPerDay} h of driving`}(s) × ₹${rc.driverAllowancePerDay}`);
+    }
   } else {
     add('Base fare', rc.baseFare, `includes first ${rc.includedKm} km`);
     const extraKm = Math.max(0, totalKm - rc.includedKm);
@@ -129,21 +145,28 @@ function calculateFare(p) {
     add('Ride time charge', durationMin * rc.perMinute, `${Math.round(durationMin)} min × ₹${rc.perMinute}/min`);
     if (subtotal < rc.minFare) add('Minimum fare adjustment', rc.minFare - subtotal, `minimum fare ₹${rc.minFare}`);
   }
-  if (isNight(pickup, rc)) add('Night surcharge', subtotal * rc.nightSurchargePct / 100, `${rc.nightSurchargePct}% for ${rc.nightStartHour}:00–0${rc.nightEndHour}:00 pickup`);
+  if (isNight(pickup, rc)) add('Night charge', rc.nightCharge, `pickup between ${rc.nightStartHour}:00 and 0${rc.nightEndHour}:00`);
   if (p.airport) add('Airport entry / parking', rc.airportCharge);
   if (extraBags) add('Extra luggage', extraBags * rc.extraLuggagePerBag, `${extraBags} bag(s) × ₹${rc.extraLuggagePerBag}`);
 
-  subtotal = r2(subtotal);
-  const gst = r2(subtotal * rc.gstPct / 100);
-  const total = Math.round(subtotal + gst);
-  return {
-    car, carName: rc.name, tripType, days, outstation,
+  return finish(rc, {
+    car, carName: rc.name, tripType, days, outstation, fixedRoute: route && fixedNote ? route.key : undefined,
     distanceKm: r2(distanceKm), totalKm: r2(totalKm), durationMin: Math.round(durationMin),
-    lines, subtotal, gstPct: rc.gstPct, gst, roundOff: r2(total - subtotal - gst), total,
-    warnings,
-    notes: ['Tolls, state permit/entry tax and parking (other than airport) are paid at actuals.',
-      `Free waiting ${rc.waitingFreeMin} min, then ₹${rc.waitingPerMin}/min.`],
-  };
+  }, lines, subtotal, warnings, [
+    ...(fixedNote ? [fixedNote] : []),
+    'Tolls, state permit/entry tax and parking (other than airport) are paid at actuals.',
+    `Free waiting ${rc.waitingFreeMin} min, then ₹${rc.waitingPerMin}/min.`,
+  ]);
+}
+
+const toRad = (d) => d * Math.PI / 180;
+function distKm(a, b) {
+  const h = Math.sin(toRad(b.lat - a.lat) / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(toRad(b.lng - a.lng) / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+function popularRoute(rc, drop) {
+  if (!(isFinite(drop?.lat) && isFinite(drop?.lng))) return null;
+  return (rc.popularRoutes || []).find((r) => distKm(r, drop) <= rc.routeRadiusKm) || null;
 }
 
 module.exports = { calculateFare, rentalExtras, isNight };

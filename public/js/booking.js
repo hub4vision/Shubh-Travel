@@ -19,15 +19,11 @@ export function renderBook(main, params) {
   if (!bk) bk = { ...blank(), ...(store.get('draft') || {}), step: 0, booking: null };
   if (params.get('source') === 'phone') bk.source = 'phone';
   else if (bk.source === 'phone' && !store.get('adminToken')) bk.source = undefined;
-  // Customers must be logged in to book (the office can book by phone for anyone)
-  if (bk.source !== 'phone' && !custUser()) {
-    saveDraft();
-    main.innerHTML = `<div class="wrap" style="max-width:520px"><div class="card center"><h2>Log in to book</h2>
-      <p class="muted mt">Create a free account or log in with your password. Your bookings, invoices and live tracking stay private to your account.</p>
-      <div class="row mt" style="justify-content:center"><a class="btn" href="#/login?next=/book">Log in</a><a class="btn btn-ghost" href="#/login?mode=register&next=/book">Create account</a></div>
-      <p class="small muted mt">Prefer to book by phone? Call <a href="tel:${esc(state.config.business.phone)}">${esc(state.config.business.phone)}</a>.</p></div></div>`;
-    return;
-  }
+  // Popular route card (#/book?route=manali): fill in the drop
+  const rt = (state.config.rateCard.popularRoutes || []).find((r) => r.key === params.get('route'));
+  if (rt) { bk.to = { name: `${rt.to}`, lat: rt.lat, lng: rt.lng }; bk.tripType = 'oneway'; bk.quote = null; bk.step = 0; saveDraft(); }
+  // Anyone can see the fare; logging in is needed only to continue the booking (the office can book by phone for anyone)
+  if (bk.source !== 'phone' && !custUser() && bk.step > 0) bk.step = 0;
   const u = custUser();
   if (u && bk.source !== 'phone') api('/api/auth/me').then((me) => { store.set('custUser', me); }).catch(() => {});
   if (bk.source !== 'phone' && u) { bk.customer.phone = u.phone; bk.customer.email = u.email; if (!bk.customer.name) bk.customer.name = u.name; }
@@ -123,7 +119,7 @@ function stepTrip(el) {
   el.innerHTML = `<div class="card">
     <div class="row between mb"><h3>Where are you going?</h3>
       <div class="seg" role="group" aria-label="Trip type"><button type="button" data-tt="oneway" class="${bk.tripType === 'oneway' ? 'on' : ''}">One way</button><button type="button" data-tt="roundtrip" class="${bk.tripType === 'roundtrip' ? 'on' : ''}">Round trip</button><button type="button" data-tt="rental" class="${bk.tripType === 'rental' ? 'on' : ''}">Hourly rental</button></div></div>
-    ${bk.tripType === 'rental' ? `<div class="pkgs mb" role="radiogroup" aria-label="Rental package">${rc.rentalPackages.map((p) => `<button type="button" role="radio" aria-checked="${bk.rentalPackage === p.key}" data-pkg="${p.key}" class="pkg ${bk.rentalPackage === p.key ? 'on' : ''}"><b>${p.hours} hrs · ${p.km} km</b><span>${p.hours} hours and ${p.km} km included</span><strong>${inr(p.price)}</strong><small>+ GST</small><span class="pkg-x">Above ${p.km} km: <b>${inr(rc.rentalExtraKm)}/km</b><br>Above ${p.hours} hrs: <b>${inr(rc.rentalExtraHour)}/hr</b></span></button>`).join('')}</div>
+    ${bk.tripType === 'rental' ? `<div class="pkgs mb" role="radiogroup" aria-label="Rental package">${rc.rentalPackages.map((p) => `<button type="button" role="radio" aria-checked="${bk.rentalPackage === p.key}" data-pkg="${p.key}" class="pkg ${bk.rentalPackage === p.key ? 'on' : ''}"><b>${p.hours} hrs · ${p.km} km</b><span>${p.hours} hours and ${p.km} km included</span><strong>${inr(p.price)}</strong><small>incl. GST</small><span class="pkg-x">Above ${p.km} km: <b>${inr(rc.rentalExtraKm)}/km</b><br>Above ${p.hours} hrs: <b>${inr(rc.rentalExtraHour)}/hr</b></span></button>`).join('')}</div>
       ${(() => { const s = rc.rentalPackages.find((x) => x.key === bk.rentalPackage) || rc.rentalPackages[0]; return `<div class="alert info small mb">Your package includes <b>${s.hours} hours and ${s.km} km</b>. If you travel more than <b>${s.km} km</b>, <b>${inr(rc.rentalExtraKm)} per extra km</b> is added. If you use the car longer than <b>${s.hours} hours</b>, <b>${inr(rc.rentalExtraHour)} per extra hour</b> is added (first ${rc.rentalGraceMin} minutes free). Extras are billed after the trip from the km and time actually used.</div>`; })()}
       <p class="small muted mb">Car + driver at your disposal, for meetings, shopping or city tours, within Delhi NCR. Driver night allowance ${inr(rc.rentalNightAllowance)} if the rental runs into ${rc.nightStartHour}:00–0${rc.nightEndHour}:00. For outstation trips choose <b>Round trip</b>.</p>` : ''}
     <div class="grid">
@@ -150,7 +146,7 @@ function stepTrip(el) {
       </fieldset>
     </div>
     <div class="alert err" id="tripErr" hidden></div>
-    <div class="row mt"><button class="btn" data-next>Continue →</button><span class="small muted">You will verify your mobile by OTP before payment.</span></div>
+    <div class="row mt"><button class="btn" data-next>Continue →</button><span class="small muted">${custUser() || bk.source === 'phone' ? 'You will verify your mobile by OTP before payment.' : 'No login needed to see the fare – you will log in or sign up (free) to book.'}</span></div>
   </div>`;
 
   placeInput($('#from'), (p) => { bk.from = p; saveDraft(); requote(); });
@@ -191,6 +187,12 @@ function stepTrip(el) {
     if (!bk.from) return fail('Choose a pickup location from the suggestions or the map.');
     if (!bk.to && bk.tripType !== 'rental') return fail('Choose a drop location from the suggestions or the map.');
     if (!bk.quote) return fail('Fare is still being calculated or the trip is not valid – please check the details above.');
+    if (bk.source !== 'phone' && !custUser()) {
+      saveDraft();
+      toast('Log in or create a free account to book this fare');
+      location.hash = '#/login?next=/book';
+      return;
+    }
     while (bk.passengers.length < bk.paxCount) bk.passengers.push({ name: '', age: '', gender: '' });
     bk.passengers.length = bk.paxCount;
     saveDraft(); setStep(1);

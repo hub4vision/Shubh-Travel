@@ -118,13 +118,17 @@ export function fareTable(f) {
   if (!f || !f.lines) return '';
   return `<table class="fare-table">
     ${f.lines.map((l) => `<tr><td>${esc(l.label)}${l.note ? `<span class="note">${esc(l.note)}</span>` : ''}</td><td>${inr(l.amount)}</td></tr>`).join('')}
+    ${f.gstIncluded ? `<tr class="total"><td>Total payable <span class="note">all prices include ${f.gstPct}% GST (${inr(f.gst)}) · tolls & parking extra</span></td><td>${inr(f.total)}</td></tr>
+  </table>
+  ${(f.warnings || []).map((w) => `<div class="alert warn small">${esc(w)}</div>`).join('')}
+  <p class="small muted mt">${(f.notes || []).map(esc).join(' ')}</p>` : `
     <tr><td>Subtotal</td><td>${inr(f.subtotal)}</td></tr>
     <tr><td>GST @ ${f.gstPct}%</td><td>${inr(f.gst)}</td></tr>
     ${f.roundOff ? `<tr><td>Round off</td><td>${inr(f.roundOff)}</td></tr>` : ''}
     <tr class="total"><td>Total payable</td><td>${inr(f.total)}</td></tr>
   </table>
   ${(f.warnings || []).map((w) => `<div class="alert warn small">${esc(w)}</div>`).join('')}
-  <p class="small muted mt">${(f.notes || []).map(esc).join(' ')}</p>`;
+  <p class="small muted mt">${(f.notes || []).map(esc).join(' ')}</p>`}`;
 }
 
 // datetime-local value for a Date, in IST

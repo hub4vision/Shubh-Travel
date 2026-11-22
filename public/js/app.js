@@ -49,6 +49,8 @@ async function boot() {
   $('#callBtn').href = tel; $('#footPhone').href = tel; $('#footPhone').textContent = b.phone;
   $('#footMail').href = 'mailto:' + b.email; $('#footMail').textContent = b.email;
   $('#footWa').href = 'https://wa.me/' + b.whatsapp; $('#footTag').textContent = b.tagline;
+  $('#fabCall').href = tel;
+  $('#fabWa').href = `https://wa.me/${b.whatsapp}?text=${encodeURIComponent(`Hello ${b.name}, I want to book a cab.`)}`;
   $('#yr').textContent = new Date().getFullYear();
   $('#burger').onclick = () => { const o = $('#nav').classList.toggle('open'); $('#burger').setAttribute('aria-expanded', String(o)); };
   window.addEventListener('hashchange', route);

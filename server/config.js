@@ -89,16 +89,33 @@ module.exports = {
       outstationMinKm: 250,   // minimum billable km per day for outstation round trips
       perMinute: 1.5,         // ride-time charge
       minFare: 350,
-      nightSurchargePct: 25,  // 22:00 – 06:00 pickups
+      nightCharge: 250,       // flat, for 22:00 – 06:00 pickups (city and outstation)
       nightStartHour: 22,
       nightEndHour: 6,
-      driverAllowancePerDay: 300, // outstation only
+      driverAllowancePerDay: 300, // outstation only; one-way trips pay it per started `drivingHoursPerDay` of drive time
+      drivingHoursPerDay: 12,
       airportCharge: 150,     // parking/entry when pickup or drop is an airport
       waitingFreeMin: 15,
       waitingPerMin: 2,
       extraLuggagePerBag: 50, // beyond included luggage allowance
       roundTripFactor: 2,
       gstPct: 5,              // GST on passenger transport by cab (no ITC)
+      pricesIncludeGst: true, // every rate and package price below already includes the 5% GST
+      // One-way fixed prices from Delhi NCR (incl. GST, tolls extra). Applied when the drop is within radiusKm of the
+      // destination; the customer pays the higher of this and the per-km fare, so cards read "from ₹…".
+      popularRoutes: [
+        { key: 'agra', to: 'Agra', lat: 27.1767, lng: 78.0081, km: 230, price: 2899 },
+        { key: 'mathura', to: 'Mathura / Vrindavan', lat: 27.5300, lng: 77.6600, km: 165, price: 2299 },
+        { key: 'jaipur', to: 'Jaipur', lat: 26.9124, lng: 75.7873, km: 280, price: 3399 },
+        { key: 'chandigarh', to: 'Chandigarh', lat: 30.7333, lng: 76.7794, km: 250, price: 3099 },
+        { key: 'haridwar', to: 'Haridwar', lat: 29.9457, lng: 78.1642, km: 220, price: 2899 },
+        { key: 'rishikesh', to: 'Rishikesh', lat: 30.0869, lng: 78.2676, km: 245, price: 3099 },
+        { key: 'dehradun', to: 'Dehradun', lat: 30.3165, lng: 78.0322, km: 255, price: 3199 },
+        { key: 'nainital', to: 'Nainital', lat: 29.3803, lng: 79.4636, km: 310, price: 4299, hill: true },
+        { key: 'shimla', to: 'Shimla', lat: 31.1048, lng: 77.1734, km: 350, price: 4199, hill: true },
+        { key: 'manali', to: 'Manali', lat: 32.2432, lng: 77.1892, km: 540, price: 6999, hill: true },
+      ],
+      routeRadiusKm: 20,
       seats: 4,
       luggage: { large: 2, small: 2 },
       // Car + driver on rent by time (local, within Delhi NCR). Extra km / extra hours are billed after the trip.

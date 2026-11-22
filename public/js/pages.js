@@ -10,6 +10,25 @@ const carSvg = `<svg viewBox="0 0 400 170" role="img" aria-label="Sedan illustra
   <circle cx="300" cy="140" r="24" fill="#1b1b2f"/><circle cx="300" cy="140" r="10" fill="#ccc"/>
   <text x="200" y="124" text-anchor="middle" font-family="Arial" font-weight="700" font-size="14" fill="#3b1fd1">DZIRE · GPS</text></svg>`;
 
+// Popular one-way routes from Delhi NCR (fixed prices incl. GST) – tap to start a booking with the drop filled in
+export function routeCards(rc) {
+  return `<div class="routes">${(rc.popularRoutes || []).map((r) => `<a class="route-card" href="#/book?route=${esc(r.key)}">
+    <span class="small muted">Delhi NCR →</span><b>${esc(r.to)}</b><span class="small muted">~${r.km} km · one way${r.hill ? ' · hills' : ''}</span>
+    <strong>from ${inr(r.price)}</strong><span class="small">Sedan · incl. GST</span></a>`).join('')}</div>
+    <p class="small muted mt">One-way Dzire prices from anywhere in Delhi NCR, including fuel, driver, driver allowance and GST. Tolls, parking and state entry tax extra at actuals. If your exact route is longer, the per-km fare (${inr(rc.outstationPerKm)}/km) applies.</p>`;
+}
+
+export function inclBox(rc) {
+  return `<div class="grid g2 incl">
+    <div class="card"><h3 class="mb">✅ Included in the fare</h3><ul class="ticks">
+      <li>AC Maruti Suzuki Dzire with dashcam and GPS</li><li>Police-verified, experienced driver</li><li>Fuel (CNG / petrol)</li>
+      <li>Driver allowance (outstation, as per trip)</li><li>GST ${rc.gstPct}% – the price you see is the price you pay</li><li>Live tracking link and GST invoice</li></ul></div>
+    <div class="card"><h3 class="mb">➕ Not included (paid at actuals)</h3><ul class="crosses">
+      <li>Toll charges (FASTag)</li><li>Parking and airport entry (${inr(rc.airportCharge)} added automatically for airport trips)</li><li>Interstate permit / state entry tax</li>
+      <li>Monument entry fees and personal expenses</li><li>Waiting after ${rc.waitingFreeMin} min: ${inr(rc.waitingPerMin)}/min (${inr(rc.waitingPerMin * 60)}/hr)</li>
+      <li>Night charge ${inr(rc.nightCharge)} for pickups ${rc.nightStartHour}:00–0${rc.nightEndHour}:00</li></ul></div></div>`;
+}
+
 // ---------- Home ----------
 export function renderHome(main) {
   const c = state.config;
@@ -18,7 +37,7 @@ export function renderHome(main) {
       <span class="pill">🚖 Now serving ${esc(c.business.serviceArea)}</span>
       <h1 class="mt">Book a GPS-tracked Dzire in Delhi NCR</h1>
       <p class="lead">Instant fare from your pickup & drop, OTP-verified booking, UPI payment, live route tracking and a GST invoice for every trip.</p>
-      <div class="pills"><span class="pill">✓ Transparent fares</span><span class="pill">✓ Verified ID</span><span class="pill">✓ Live GPS</span><span class="pill">✓ 24×7 support</span></div>
+      <div class="pills"><span class="pill">✓ Prices include GST</span><span class="pill">✓ Verified ID</span><span class="pill">✓ Live GPS</span><span class="pill">✓ 24×7 support</span></div>
     </div>
     <form class="card" id="quick">
       <h3 class="mb">Get your fare</h3>
@@ -45,6 +64,10 @@ export function renderHome(main) {
       <div class="feature"><div class="ic">📹</div><h3>Dashcam on board</h3><p>Every cab has a dashcam recording the road ahead and the cabin, for your safety and quick help if anything goes wrong.</p></div>
       <div class="feature"><div class="ic">🎵</div><h3>Company-fitted music system</h3><p>Play your own music over Bluetooth or USB, or listen to FM radio, through the factory-fitted speakers.</p></div>
     </div>
+    <h2 class="sec-title mt2">Popular outstation routes</h2><p class="sec-sub">Fixed one-way prices, GST included – no login needed to see your fare.</p>
+    ${routeCards(c.rateCard)}
+    <h2 class="sec-title mt2">What's included</h2>
+    ${inclBox(c.rateCard)}
     <h2 class="sec-title mt2">How booking works</h2>
     <ol class="steps-how mt">
       <li><b>Enter trip</b><br><span class="small muted">Pickup, drop, time, passengers & luggage</span></li>
@@ -103,21 +126,24 @@ export function renderFleet(main) {
 export function renderFares(main) {
   const rc = state.config.rateCard;
   main.innerHTML = `<div class="wrap">
-    <h1 class="sec-title">Fare chart & calculator</h1><p class="sec-sub">Fares are calculated automatically from the road distance and drive time between your pickup and drop.</p>
-    <div class="grid g2">
+    <h1 class="sec-title">Fare chart & calculator</h1><p class="sec-sub">All prices include ${rc.gstPct}% GST. Fares are calculated automatically from the road distance and drive time between your pickup and drop.</p>
+    <h2 class="mb">Popular routes from Delhi NCR</h2>
+    ${routeCards(rc)}
+    <div class="grid g2 mt">
       <div class="card"><h3 class="mb">City trips (up to ${rc.outstationThresholdKm} km)</h3>
         <dl class="kv"><dt>Base fare</dt><dd>${inr(rc.baseFare)} (first ${rc.includedKm} km)</dd><dt>Per km</dt><dd>${inr(rc.perKm)}</dd><dt>Ride time</dt><dd>${inr(rc.perMinute)}/min</dd><dt>Minimum fare</dt><dd>${inr(rc.minFare)}</dd>
-        <dt>Night (${rc.nightStartHour}:00–0${rc.nightEndHour}:00)</dt><dd>+${rc.nightSurchargePct}%</dd><dt>Airport</dt><dd>+${inr(rc.airportCharge)} entry/parking</dd></dl></div>
+        <dt>Night (${rc.nightStartHour}:00–0${rc.nightEndHour}:00)</dt><dd>+${inr(rc.nightCharge)}</dd><dt>Airport</dt><dd>+${inr(rc.airportCharge)} entry/parking</dd></dl></div>
       <div class="card"><h3 class="mb">Outstation (over ${rc.outstationThresholdKm} km or round trip)</h3>
-        <dl class="kv"><dt>Per km</dt><dd>${inr(rc.outstationPerKm)}</dd><dt>Round trip minimum</dt><dd>${rc.outstationMinKm} km / day</dd><dt>Driver allowance</dt><dd>${inr(rc.driverAllowancePerDay)} / day</dd><dt>Tolls, state tax, parking</dt><dd>At actuals</dd></dl></div>
+        <dl class="kv"><dt>Per km</dt><dd>${inr(rc.outstationPerKm)}</dd><dt>Round trip minimum</dt><dd>${rc.outstationMinKm} km / day</dd><dt>Driver allowance</dt><dd>${inr(rc.driverAllowancePerDay)} / day (one way: per ${rc.drivingHoursPerDay} h of driving)</dd><dt>Night pickup</dt><dd>+${inr(rc.nightCharge)}</dd><dt>Tolls, state tax, parking</dt><dd>At actuals</dd></dl></div>
     </div>
+    <div class="mt">${inclBox(rc)}</div>
     <div class="card mt"><h3 class="mb">Hourly rental – car + driver on rent</h3><p class="small muted mb">Within Delhi NCR. Keep the car and driver for meetings, shopping, weddings or a city tour.</p>
-      <div class="pkgs">${rc.rentalPackages.map((p) => `<a class="pkg" href="#/book"><b>${p.hours} hrs · ${p.km} km</b><span>${p.hours} hours and ${p.km} km included</span><strong>${inr(p.price)}</strong><small>+ ${rc.gstPct}% GST</small><span class="pkg-x">Above ${p.km} km: <b>${inr(rc.rentalExtraKm)}/km</b><br>Above ${p.hours} hrs: <b>${inr(rc.rentalExtraHour)}/hr</b></span></a>`).join('')}</div>
-      <p class="small mt"><b>More than the package km?</b> ${inr(rc.rentalExtraKm)} is added for every extra km. <b>More than the package hours?</b> ${inr(rc.rentalExtraHour)} is added per extra hour (first ${rc.rentalGraceMin} min free). Example: 8 hrs · 80 km package used for 95 km and 9 hrs 30 min = ${inr(rc.rentalPackages.find((x) => x.key === '8h80').price)} + 15 km × ${inr(rc.rentalExtraKm)} + 2 hrs × ${inr(rc.rentalExtraHour)} = ${inr(rc.rentalPackages.find((x) => x.key === '8h80').price + 15 * rc.rentalExtraKm + 2 * rc.rentalExtraHour)} + GST. Driver night allowance ${inr(rc.rentalNightAllowance)} if the rental runs into ${rc.nightStartHour}:00–0${rc.nightEndHour}:00 · airport entry ${inr(rc.airportCharge)}.</p></div>
+      <div class="pkgs">${rc.rentalPackages.map((p) => `<a class="pkg" href="#/book"><b>${p.hours} hrs · ${p.km} km</b><span>${p.hours} hours and ${p.km} km included</span><strong>${inr(p.price)}</strong><small>incl. ${rc.gstPct}% GST</small><span class="pkg-x">Above ${p.km} km: <b>${inr(rc.rentalExtraKm)}/km</b><br>Above ${p.hours} hrs: <b>${inr(rc.rentalExtraHour)}/hr</b></span></a>`).join('')}</div>
+      <p class="small mt"><b>More than the package km?</b> ${inr(rc.rentalExtraKm)} is added for every extra km. <b>More than the package hours?</b> ${inr(rc.rentalExtraHour)} is added per extra hour (first ${rc.rentalGraceMin} min free). Example: 8 hrs · 80 km package used for 95 km and 9 hrs 30 min = ${inr(rc.rentalPackages.find((x) => x.key === '8h80').price)} + 15 km × ${inr(rc.rentalExtraKm)} + 2 hrs × ${inr(rc.rentalExtraHour)} = ${inr(rc.rentalPackages.find((x) => x.key === '8h80').price + 15 * rc.rentalExtraKm + 2 * rc.rentalExtraHour)} (GST included). Driver night allowance ${inr(rc.rentalNightAllowance)} if the rental runs into ${rc.nightStartHour}:00–0${rc.nightEndHour}:00 · airport entry ${inr(rc.airportCharge)}.</p></div>
     <div class="card mt"><h3 class="mb">Corporate / company accounts</h3><p class="small">Companies get a travel-desk login, employee bookings without paying each time, GST invoices in the company's name and one monthly statement. <a href="#/company">Learn more</a>.</p></div>
     <div class="card mt"><h3 class="mb">Formula</h3>
-      <p class="small"><b>City:</b> max(Base + (km − ${rc.includedKm}) × ${inr(rc.perKm)} + minutes × ${inr(rc.perMinute)}, ${inr(rc.minFare)}) → +night % → +airport → +extra luggage → +${rc.gstPct}% GST</p>
-      <p class="small mt"><b>Outstation:</b> billable km × ${inr(rc.outstationPerKm)} + driver allowance × days → +night % → +airport → +extra luggage → +${rc.gstPct}% GST. Round trip billable km = max(2 × distance, ${rc.outstationMinKm} × days).</p>
+      <p class="small"><b>City:</b> max(Base + (km − ${rc.includedKm}) × ${inr(rc.perKm)} + minutes × ${inr(rc.perMinute)}, ${inr(rc.minFare)}) → +night ${inr(rc.nightCharge)} → +airport → +extra luggage. GST is already included.</p>
+      <p class="small mt"><b>Outstation:</b> billable km × ${inr(rc.outstationPerKm)} + driver allowance → +night ${inr(rc.nightCharge)} → +airport → +extra luggage. GST is already included. Round trip billable km = max(2 × distance, ${rc.outstationMinKm} × days). One way to a popular route: the fixed route price or the per-km fare, whichever is higher.</p>
     </div>
     <div class="card mt"><h3 class="mb">Try the calculator</h3><p class="small muted">Use the booking page – it shows the full breakdown and map before you commit anything.</p><a class="btn mt" href="#/book">Open fare calculator</a></div>
   </div>`;
@@ -283,9 +309,10 @@ export async function renderInvoice(main, id) {
   const company = v.buyer?.type === 'company';
   const payLabel = company ? 'Company account (monthly statement)' : (b.payment.method || 'UPI');
   const kv = (rows) => `<dl class="inv-kv">${rows.filter(Boolean).map(([k, val]) => `<dt>${k}</dt><dd>${val}</dd>`).join('')}</dl>`;
-  const billRows = (lines, sub, tax, round, total) => `<table class="inv-bill"><tbody>
+  const billRows = (lines, sub, tax, round, total, incl) => `<table class="inv-bill"><tbody>
       ${lines.map((l) => `<tr><td>${esc(l.label)}${l.note ? `<br><span class="small muted">${esc(l.note)}</span>` : ''}</td><td class="r">${inr(l.amount)}</td></tr>`).join('')}
-      <tr class="sep"><td>Taxable value</td><td class="r">${inr(sub)}</td></tr>
+      ${incl ? `<tr class="sep"><td>Fare (inclusive of GST)</td><td class="r">${inr(total)}</td></tr>` : ''}
+      <tr class="${incl ? '' : 'sep'}"><td>Taxable value${incl ? ' <span class="small muted">(fare ÷ 1.05)</span>' : ''}</td><td class="r">${inr(sub)}</td></tr>
       ${tax.map((t) => `<tr><td>${esc(t.label)}</td><td class="r">${inr(t.amount)}</td></tr>`).join('')}
       ${round ? `<tr><td>Round off</td><td class="r">${inr(round)}</td></tr>` : ''}
       <tr class="tot"><td>Total amount<br><span class="small muted">(Inclusive of taxes)</span></td><td class="r">${inr(total)}</td></tr></tbody></table>`;
@@ -332,7 +359,7 @@ export async function renderInvoice(main, id) {
         ['Trip', `${esc(f.carName)} · ${b.rental ? `Hourly rental ${esc(b.rental.label)}` : `${b.tripType === 'roundtrip' ? `Round trip (${b.days} day)` : 'One way'} to ${esc(dropName)}`} · ${b.passengers.length} passenger(s)`],
       ])}
       <h3 class="mt">Bill details</h3>
-      ${billRows(f.lines, f.subtotal, v.tax, f.roundOff, f.total)}
+      ${billRows(f.lines, f.subtotal, v.tax, f.roundOff, f.total, f.gstIncluded)}
       <p class="small mt">${company ? 'Billed to company account – payable as per the monthly statement.' : `Paid via ${esc(payLabel)}${b.payment.ref ? ` (Ref: ${esc(b.payment.ref)})` : ''}${b.payment.paidAt ? ` on ${esc(fmtD(b.payment.paidAt))}` : ''}.`} Tolls, parking and state taxes, if any, are extra at actuals.</p>
       <p class="small muted mt center">GST on passenger transport charged @ ${f.gstPct}% (input tax credit not availed). This is a system-generated invoice and does not require a signature.</p>
     </section>
@@ -342,7 +369,7 @@ export async function renderInvoice(main, id) {
       ${kv([['Invoice no.', `<b>${esc(ex.invoiceNo)}</b>`], ['Invoice date', esc(fmtDT(ex.invoiceAt))], ['State', esc(v.supplierState)], ['Tax category', `${esc(v.sacDesc)} (${esc(v.sac)})`], ['Place of supply', esc(v.placeOfSupply)], ['GST number', esc(biz.gstin)],
         ['Customer', company ? `<b>${esc(v.buyer.name)}</b>${v.buyer.gstin ? ` (GSTIN ${esc(v.buyer.gstin)})` : ''}` : esc(b.customer.name)], ['Usage', `${b.rental.actualKm} km, ${b.rental.actualHours} h against ${esc(b.rental.label)}`]])}
       <h3 class="mt">Bill details</h3>
-      ${billRows(ex.lines, ex.subtotal, ex.tax, ex.roundOff, ex.total)}
+      ${billRows(ex.lines, ex.subtotal, ex.tax, ex.roundOff, ex.total, ex.gstIncluded)}
       <p class="small mt">${ex.status === 'billed' ? 'Billed to company account – payable as per the monthly statement.' : 'Received with thanks.'}</p></section>` : ''}
     </div>`;
   // Route map: the car's actual GPS path when available, otherwise the planned route
