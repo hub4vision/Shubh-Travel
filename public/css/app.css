@@ -72,7 +72,7 @@ input.invalid,select.invalid{border-color:var(--err)}
 .stepper output{flex:1;text-align:center;font-weight:700}
 
 /* layout */
-.wrap{max-width:1160px;margin:0 auto;padding:28px max(16px,4vw)}
+.wrap{max-width:calc(1160px + 2 * max(16px,4vw));margin:0 auto;padding:28px max(16px,4vw)} /* content column = 1160px, same as header and hero */
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px;box-shadow:var(--sh)}
 .card+.card{margin-top:16px}
 .muted{color:var(--mut)}.small{font-size:.85rem}.center{text-align:center}
