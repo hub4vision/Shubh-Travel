@@ -124,6 +124,10 @@ export function renderHome(main) {
     ${routeCards(c.rateCard)}
     <h2 class="sec-title mt2">What's included</h2>
     ${inclBox(c.rateCard)}
+    <div class="p-band mt2">
+      <a class="p-band-card" href="#/attach-car"><span>🚘</span><div><b>Own a Dzire? Attach your car</b><small>Steady trips for quality commercial cars in Delhi NCR</small></div><em>Apply →</em></a>
+      <a class="p-band-card" href="#/drive"><span>🧑‍✈️</span><div><b>Drive with Shubh-Travel</b><small>Verified, trained drivers only – free 40-hour training</small></div><em>Apply →</em></a>
+    </div>
     <h2 class="sec-title mt2">How booking works</h2>
     <ol class="steps-how mt">
       <li><b>Enter trip</b><br><span class="small muted">Pickup, drop, time, passengers & luggage</span></li>

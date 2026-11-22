@@ -22,12 +22,13 @@ export function renderAdmin(main, params) {
       <button data-t="track" class="${tab === 'track' ? 'on' : ''}">Track by car number</button>
       <button data-t="fleet" class="${tab === 'fleet' ? 'on' : ''}">Fleet & GPS</button>
       <button data-t="companies" class="${tab === 'companies' ? 'on' : ''}">Companies (B2B)</button>
+      <button data-t="partners" class="${tab === 'partners' ? 'on' : ''}">Partners & drivers</button>
       <button data-t="security" class="${tab === 'security' ? 'on' : ''}">${isOwner() ? 'Staff & security' : 'My account'}</button>
     </div><div id="tabBody"></div></div>`;
   $('#logout').onclick = () => { store.del('adminToken'); store.del('adminUser'); renderAdmin(main, params); };
   $$('[data-t]').forEach((b) => b.onclick = () => { location.hash = `#/admin?tab=${b.dataset.t}`; });
   loadStats();
-  ({ bookings: tabBookings, track: tabTrack, fleet: tabFleet, companies: tabCompanies, security: tabSecurity }[tab] || tabBookings)($('#tabBody'), params);
+  ({ bookings: tabBookings, track: tabTrack, fleet: tabFleet, companies: tabCompanies, partners: tabPartners, security: tabSecurity }[tab] || tabBookings)($('#tabBody'), params);
 }
 
 function handleAuth(e, main) {
@@ -341,6 +342,77 @@ async function tabSecurity(el) {
 
 
 // ---------- B2B companies ----------
+// ---------- Partners: fleet (car) and driver applications ----------
+const P_LABEL = { fleet: '🚘 Car', driver: '🧑‍✈️ Driver' };
+const pDate = (x) => fmtDT(/T/.test(x) ? x : String(x).replace(' ', 'T') + 'Z'); // DB times are UTC ("YYYY-MM-DD HH:MM:SS" or ISO)
+async function tabPartners(el, params) {
+  const appId = params.get('app');
+  if (appId) return partnerDetail(el, appId);
+  const f = params.get('f') || 'action';
+  el.innerHTML = '<span class="spinner"></span>';
+  let rows, drivers;
+  try { [rows, drivers] = await Promise.all([api('/api/admin/partners', { admin: true }), api('/api/admin/drivers', { admin: true })]); } catch (e) { if (!handleAuth(e)) el.innerHTML = `<div class="alert err">${esc(e.message)}</div>`; return; }
+  const needs = (r) => !['approved', 'rejected', 'otp_pending', 'docs_pending'].includes(r.status);
+  const list = rows.filter((r) => f === 'all' || (f === 'action' ? needs(r) : f === 'fleet' || f === 'driver' ? r.kind === f : r.status === f));
+  const chip = (k, label, n) => `<a class="chip ${f === k ? 'on' : ''}" href="#/admin?tab=partners&f=${k}">${label}${n != null ? ` (${n})` : ''}</a>`;
+  el.innerHTML = `<div class="row between mb"><div class="chips">${chip('action', 'Needs review', rows.filter(needs).length)}${chip('fleet', 'Cars', rows.filter((r) => r.kind === 'fleet').length)}${chip('driver', 'Drivers', rows.filter((r) => r.kind === 'driver').length)}${chip('docs_pending', 'Incomplete', rows.filter((r) => ['otp_pending', 'docs_pending'].includes(r.status)).length)}${chip('approved', 'Approved')}${chip('rejected', 'Rejected')}${chip('all', 'All', rows.length)}</div>
+      <div class="small muted">Public links: <a href="#/attach-car" target="_blank">Attach your car</a> · <a href="#/drive" target="_blank">Drive with us</a></div></div>
+    <div class="card tbl-wrap" style="padding:0"><table class="tbl"><thead><tr><th>Application</th><th>Type</th><th>Name</th><th>Car no. / Licence</th><th>Docs</th><th>Status</th><th>Updated</th></tr></thead><tbody>
+    ${list.length ? list.map((r) => `<tr><td><a href="#/admin?tab=partners&app=${esc(r.id)}"><b>${esc(r.id)}</b></a></td><td>${P_LABEL[r.kind]}</td><td>${esc(r.name)}<br><span class="small muted">${esc(r.phone)}</span></td>
+      <td class="small">${esc(r.ref || '')}</td><td>${r.docs}</td><td><span class="badge ${r.status === 'approved' ? 'ok' : r.status === 'rejected' ? 'err' : r.status === 'on_hold' ? 'warn' : ''}">${esc(r.statusLabel)}</span></td><td class="small">${esc(pDate(r.updatedAt))}</td></tr>`).join('')
+    : '<tr><td colspan="7" class="muted">No applications here.</td></tr>'}</tbody></table></div>
+    <h3 class="mt2 mb">Approved drivers (${drivers.length})</h3>
+    <div class="card tbl-wrap" style="padding:0"><table class="tbl"><thead><tr><th>Name</th><th>Mobile</th><th>Licence</th><th>Since</th><th></th></tr></thead><tbody>
+    ${drivers.length ? drivers.map((d) => `<tr><td>${esc(d.name)}</td><td>${esc(d.phone)}</td><td class="small">${esc(d.dlMasked)}</td><td class="small">${esc(pDate(d.createdAt))}</td><td><a class="small" href="#/admin?tab=partners&app=${esc(d.appId)}">Application</a></td></tr>`).join('') : '<tr><td colspan="5" class="muted">No approved drivers yet.</td></tr>'}</tbody></table></div>`;
+}
+
+async function partnerDetail(el, id) {
+  el.innerHTML = '<span class="spinner"></span>';
+  let a;
+  try { a = await api(`/api/admin/partners/${encodeURIComponent(id)}`, { admin: true }); } catch (e) { if (!handleAuth(e)) el.innerHTML = `<div class="alert err">${esc(e.message)}</div>`; return; }
+  const d = a.data, order = a.stages.map((x) => x.key), cur = order.indexOf(a.status);
+  const next = cur >= 0 && cur < order.length - 1 ? a.stages[cur + 1] : null;
+  const closed = ['approved', 'rejected'].includes(a.status);
+  const kv = (pairs) => `<dl class="kv">${pairs.filter(([, v]) => v !== undefined && v !== '' && v !== null).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(String(v))}</dd>`).join('')}</dl>`;
+  const days = (s) => (s ? `${s} (${Math.round((Date.parse(s) - Date.now()) / 864e5)} days left)` : '');
+  const details = a.kind === 'fleet'
+    ? kv([['Owner', d.name], ['Mobile', d.phone], ['Email', d.email], ['City', d.city], ['Address', d.address], ['Car', `${d.model} · ${d.year} · ${d.colour} · ${d.fuel}`], ['Registration', d.number], ['Km driven', d.km?.toLocaleString('en-IN')], ['Permit', d.permit], ['Insurance', `${d.insuranceType} – ${days(d.expiry?.insurance)}`], ['Permit valid', days(d.expiry?.permit)], ['Fitness valid', days(d.expiry?.fitness)], ['PUC valid', days(d.expiry?.puc)], ['Owner PAN', d.pan], ['GSTIN', d.gst], ['Cars owned', d.cars]])
+    : kv([['Name', d.name], ['Mobile', d.phone], ['Email', d.email], ['City', d.city], ['Address', d.address], ['Date of birth', d.dob], ['Aadhaar', d.aadhaar], ['Licence', `${d.dl} · ${d.licenceType}`], ['Licence issued', d.dlIssue], ['Licence valid', days(d.dlExpiry)], ['Experience', `${d.experience} years`], ['English', d.english ? 'Yes' : 'No'], ['Has police certificate', d.hasPcc ? 'Yes' : 'No – we apply']]);
+  const checks = a.checks || {};
+  el.innerHTML = `<p><a href="#/admin?tab=partners">← All applications</a></p>
+    <div class="row between mb"><div><h2>${P_LABEL[a.kind]} application ${esc(a.id)}</h2><span class="badge ${a.status === 'approved' ? 'ok' : a.status === 'rejected' ? 'err' : a.status === 'on_hold' ? 'warn' : ''}">${esc(a.statusLabel)}</span></div></div>
+    <div class="grid g2">
+      <div class="card"><h3 class="mb">Details</h3>${details}</div>
+      <div class="card"><h3 class="mb">Documents</h3><div class="p-docs">${a.docs.map((x) => `<div class="p-doc ${x.uploaded ? 'ok' : ''}"><b>${esc(x.label)}</b>${x.required ? '' : ' <span class="small muted">(optional)</span>'}<br>
+          ${x.uploaded ? `<button class="btn btn-sm btn-ghost mt" data-viewdoc="${x.key}">View</button>` : '<span class="small muted">Not uploaded</span>'}</div>`).join('')}</div></div>
+    </div>
+    <div class="card mt"><h3 class="mb">Verification checklist</h3><p class="small muted mb">Tick each rule after checking it against the documents / inspection. Saved with every action below.</p>
+      <div class="grid" style="gap:6px">${a.rules.list.map((rule, i) => `<label class="row small consent" style="gap:8px;align-items:flex-start"><input type="checkbox" data-chk="${i}" ${checks[i] ? 'checked' : ''} ${closed ? 'disabled' : ''} style="width:auto;min-height:auto;margin-top:3px"> <span>${esc(rule)}</span></label>`).join('')}</div>
+      ${closed ? '' : `<label class="f mt">Note to the applicant (required for "Ask for changes" and "Reject")<textarea id="pnote" maxlength="400" placeholder="e.g. Insurance copy is blurred – please upload a clear photo"></textarea></label>
+      <div class="row mt" style="flex-wrap:wrap">${next && ['submitted', 'in_review', 'inspection', 'agreement', 'verification', 'training'].includes(a.status) ? `<button class="btn" data-pst="${next.key}">${next.key === 'approved' ? '✅ Approve' : `Move to: ${esc(next.label)}`} →</button>` : ''}
+        <button class="btn btn-ghost" data-pst="on_hold">Ask for changes</button><button class="btn btn-ghost" data-pst="rejected" style="color:var(--err)">Reject</button></div>
+      ${!next || !['submitted', 'in_review', 'inspection', 'agreement', 'verification', 'training'].includes(a.status) ? '<p class="small muted mt">Waiting for the applicant to finish OTP / documents.</p>' : ''}`}
+      ${a.rejectReason && a.status === 'rejected' ? `<div class="alert err mt">Rejected: ${esc(a.rejectReason)}</div>` : ''}</div>
+    <div class="card mt"><h3 class="mb">History</h3><ul class="p-events">${a.events.slice().reverse().map((e) => `<li><span class="small muted">${esc(pDate(e.at))} · ${esc(e.actor || '')}</span><br>${esc(e.message)}</li>`).join('')}</ul></div>`;
+  $$('[data-viewdoc]', el).forEach((b) => b.onclick = async () => {
+    const w = window.open('', '_blank');
+    try {
+      const r = await fetch(`/api/admin/partners/${encodeURIComponent(a.id)}/docs/${b.dataset.viewdoc}`, { headers: { Authorization: 'Bearer ' + store.get('adminToken') } });
+      if (!r.ok) throw new Error('Could not open the document');
+      w.location = URL.createObjectURL(await r.blob());
+    } catch (e) { w?.close(); toast(e.message, true); }
+  });
+  $$('[data-pst]', el).forEach((b) => b.onclick = async () => {
+    const st = b.dataset.pst, note = $('#pnote')?.value.trim() || '';
+    if (st === 'rejected' && !confirm('Reject this application? The applicant will be told the reason.')) return;
+    if (st === 'approved' && $$('[data-chk]', el).some((c) => !c.checked) && !confirm('Not every checklist rule is ticked. Approve anyway?')) return;
+    const checks2 = Object.fromEntries($$('[data-chk]', el).map((c) => [c.dataset.chk, c.checked]));
+    busy(b, true);
+    try { await api(`/api/admin/partners/${encodeURIComponent(a.id)}/status`, { method: 'POST', admin: true, body: { status: st, note, checks: checks2 } }); toast('Updated ✓ – applicant notified'); partnerDetail(el, a.id); }
+    catch (e) { busy(b, false); if (!handleAuth(e)) toast(e.message, true); }
+  });
+}
+
 async function tabCompanies(el, params) {
   const cid = params.get('co');
   if (cid) return companyDetail(el, cid, params.get('month'));

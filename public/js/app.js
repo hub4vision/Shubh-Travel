@@ -4,6 +4,7 @@ import { renderCompany } from './company.js';
 import { renderLive, stopLive } from './live.js';
 import { renderPay } from './pay.js';
 import { initChat } from './chat.js';
+import { renderPartner, renderPartnerStatus } from './partner.js';
 import { renderBook } from './booking.js';
 import { renderHome, renderFleet, renderFares, renderMy, renderBooking, renderInvoice, renderCredits, stopPolling } from './pages.js';
 import { renderAdmin, stopAdminTimers } from './admin.js';
@@ -26,6 +27,9 @@ async function route() {
       case 'fleet': renderFleet(main); break;
       case 'fares': renderFares(main); break;
       case 'credits': renderCredits(main); break;
+      case 'attach-car': renderPartner(main, 'fleet'); break;
+      case 'drive': renderPartner(main, 'driver'); break;
+      case 'partner-status': renderPartnerStatus(main, seg[1], params); break;
       case 'my': await renderMy(main); break;
       case 'login': renderLogin(main, params); break;
       case 'account': await renderAccount(main); break;

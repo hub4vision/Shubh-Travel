@@ -1304,6 +1304,9 @@ app.get('/api/admin/track/:number', requireAdmin, (req, res) => {
 });
 
 // ---------- static PWA ----------
+// Fleet partners ("Attach your car") and drivers ("Drive with us"): applications, strict rules, review stages
+require('./partners').register(app, { db, cfg, sec, V, issueOtp, checkOtp, sendToPhone, sendEmail, rateLimit, requireAdmin, audit, bad, HttpError, wrap, encPII, decPII, phoneHash, dataDir, geo });
+
 app.use(express.static(path.join(__dirname, '..', 'public'), {
   setHeaders: (res, file) => { if (/sw\.js$|\.webmanifest$|index\.html$/.test(file)) res.set('Cache-Control', 'no-cache'); },
 }));
