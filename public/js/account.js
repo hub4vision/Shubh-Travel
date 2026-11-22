@@ -10,8 +10,28 @@ export function renderLogin(main, params) {
   const mode = params.get('mode') || 'login';
   const tabs = `<div class="tabs" role="tablist"><button data-m="login" class="${mode === 'login' ? 'on' : ''}">Log in</button><button data-m="register" class="${mode === 'register' ? 'on' : ''}">Create account</button></div>`;
   const nextMsg = { '/book': '🚖 Your trip and fare are saved. Log in – or create a free account in 1 minute – to finish the booking.', '/my': 'Log in to see your bookings, invoices and live tracking.', '/company': 'Log in with the mobile number your company added.' }[(params.get('next') || '').split('?')[0]] || (/^\/(booking|invoice)\//.test(params.get('next') || '') ? 'Log in to see this booking.' : '');
-  const wrap = (inner) => `<div class="wrap" style="max-width:460px"><h1 class="sec-title">${mode === 'register' ? 'Create your account' : 'Log in'}</h1>${nextMsg ? `<div class="alert info small mb">${nextMsg}</div>` : ''}<div class="card">${inner}</div>
-    <p class="small muted center mt">Your password is stored only as a secure hash, and your name, mobile and email are stored encrypted.</p></div>`;
+  const title = mode === 'register' ? 'Create your free account' : mode === 'forgot' ? 'Reset your password' : 'Welcome back';
+  const sub = mode === 'register' ? 'Takes 1 minute – book faster every time.' : mode === 'forgot' ? 'We will send an OTP to your mobile and email.' : 'Log in to book, track and download invoices.';
+  const wrap = (inner) => `<section class="auth-page"><div class="auth-shell">
+    <aside class="auth-brand">
+      <div class="auth-brand-in">
+        <span class="pill">🚖 ${esc(state.config.business.name)}</span>
+        <h2>Safe, GPS-tracked cars across Delhi NCR</h2>
+        <ul class="auth-points">
+          <li><b>⚡ Faster booking</b><span>Your details and ID are saved – book in 3 steps</span></li>
+          <li><b>🛰️ Live tracking</b><span>Share your cab's live location with family</span></li>
+          <li><b>🧾 GST invoices</b><span>Download any time for office claims</span></li>
+          <li><b>🔒 Private & encrypted</b><span>Mobile, email and ID stored encrypted</span></li>
+        </ul>
+        <img class="auth-car" src="/img/car/dzire-1.jpg" alt="Shubh-Travel Maruti Suzuki Dzire" loading="lazy">
+      </div>
+    </aside>
+    <div class="auth-main">
+      <h1 class="auth-title">${title}</h1><p class="muted mb">${sub}</p>
+      ${nextMsg ? `<div class="alert info small mb">${nextMsg}</div>` : ''}
+      <div class="card auth-card">${inner}</div>
+      <p class="small muted mt">Your password is stored only as a secure hash; your name, mobile and email are stored encrypted. Need help? <a href="tel:${esc(state.config.business.phone)}">${esc(state.config.business.phone)}</a></p>
+    </div></div></section>`;
   const setMode = (m) => { params.set('mode', m); location.hash = '#/login?' + params.toString(); };
   const err = (m) => { const x = $('#aErr'); x.textContent = m; x.hidden = !m; };
   const devOtp = (o) => (o?.devOtp ? `<div class="alert info small">Test mode (no SMS gateway configured): your OTP is <b>${esc(o.devOtp)}</b></div>` : '');

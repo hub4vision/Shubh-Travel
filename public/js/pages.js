@@ -243,15 +243,41 @@ export function renderFares(main) {
 // ---------- My bookings ----------
 export async function renderMy(main) {
   if (!custUser()) { location.hash = '#/login?next=/my'; return; }
-  main.innerHTML = `<div class="wrap"><h1 class="sec-title">My bookings</h1><p class="sec-sub">Track your cab, view the itinerary and download invoices. Only you can see these after logging in.</p>
-    <div class="card tbl-wrap" style="padding:0"><table class="tbl"><thead><tr><th>Booking</th><th>Pickup time</th><th>Route</th><th>Fare</th><th>Status</th></tr></thead><tbody id="mrows"><tr><td colspan="5"><span class="spinner"></span></td></tr></tbody></table></div>
-    <a class="btn mt" href="#/book">+ New booking</a></div>`;
+  const me = custUser();
+  main.innerHTML = `<section class="my-hero"><div class="my-hero-in">
+      <div><p class="small" style="opacity:.85">My account</p><h1>Hi ${esc((me.name || '').split(' ')[0] || 'there')} 👋</h1>
+        <p style="opacity:.9">Your trips, live tracking and GST invoices – all in one place.</p></div>
+      <div class="my-quick">
+        <a href="#/book?tt=oneway"><span>🚖</span>One way</a><a href="#/book?tt=airport"><span>✈️</span>Airport</a>
+        <a href="#/book?tt=rental"><span>⏱️</span>Hourly</a><a href="#/book?tt=roundtrip"><span>🔁</span>Round trip</a>
+      </div></div></section>
+    <div class="wrap">
+      <div class="my-stats" id="mstats"></div>
+      <div class="row between mb"><h2>My bookings</h2><a class="btn btn-sm" href="#/book">+ New booking</a></div>
+      <div id="mlist"><div class="card"><span class="spinner"></span> Loading your trips…</div></div>
+    </div>`;
+  const tripLabel = (b) => ({ airport: '✈️ Airport', rental: '⏱️ Hourly rental', roundtrip: '🔁 Round trip' }[b.tripType] || '🚖 One way');
   try {
     const rows = await api('/api/me/bookings');
-    $('#mrows').innerHTML = rows.length ? rows.map((b) => `<tr><td><a href="#/booking/${esc(b.id)}"><b>${esc(b.id)}</b></a>${b.invoiceNo ? `<br><a class="small" href="#/invoice/${esc(b.id)}">🧾 ${esc(b.invoiceNo)}</a>` : ''}</td>
-      <td class="small">${esc(fmtDT(b.pickupAt))}</td><td class="small">${esc(b.pickup)}<br>→ ${esc(b.drop)}</td><td>${inr(b.total)}</td><td>${statusBadge(b.status, b.statusLabel)}</td></tr>`).join('')
-      : '<tr><td colspan="5" class="muted">No bookings yet. Book your first Dzire ride!</td></tr>';
-  } catch (e) { if (e.status === 401) { location.hash = '#/login?next=/my'; return; } $('#mrows').innerHTML = `<tr><td colspan="5"><div class="alert err">${esc(e.message)}</div></td></tr>`; }
+    const now = Date.now();
+    const upcoming = rows.filter((b) => Date.parse(b.pickupAt) > now && !['cancelled', 'completed'].includes(b.status)).length;
+    const done = rows.filter((b) => b.status === 'completed').length;
+    $('#mstats').innerHTML = `<div class="my-stat"><b>${rows.length}</b><span>Total bookings</span></div><div class="my-stat"><b>${upcoming}</b><span>Upcoming</span></div><div class="my-stat"><b>${done}</b><span>Completed</span></div><div class="my-stat"><b>${rows.filter((b) => b.invoiceNo).length}</b><span>GST invoices</span></div>`;
+    $('#mlist').innerHTML = rows.length ? `<div class="my-list">${rows.map((b) => {
+      const payNow = b.billing !== 'company' && b.paymentStatus !== 'paid' && ['payment_pending'].includes(b.status);
+      const d = new Date(b.pickupAt);
+      return `<article class="my-card ${Date.parse(b.pickupAt) > now ? 'up' : ''}">
+        <div class="my-date"><b>${d.toLocaleDateString('en-IN', { day: '2-digit', timeZone: 'Asia/Kolkata' })}</b><span>${d.toLocaleDateString('en-IN', { month: 'short', timeZone: 'Asia/Kolkata' })}</span><small>${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}</small></div>
+        <div class="my-body">
+          <div class="row" style="gap:8px;flex-wrap:wrap">${statusBadge(b.status, b.statusLabel)}<span class="small muted">${tripLabel(b)} · ${esc(b.id)}</span></div>
+          <div class="my-route"><span class="dot g"></span>${esc(b.pickup)}<br><span class="dot r"></span>${esc(b.drop)}</div>
+        </div>
+        <div class="my-side"><strong>${inr(b.total)}</strong>
+          <div class="my-actions">${payNow ? `<a class="btn btn-sm" href="#/booking/${esc(b.id)}">Pay now</a>` : ''}<a class="btn btn-sm ${payNow ? 'btn-ghost' : ''}" href="#/booking/${esc(b.id)}">${['assigned', 'on_trip'].includes(b.status) ? 'Track live' : 'View'}</a>${b.invoiceNo ? `<a class="btn btn-sm btn-ghost" href="#/invoice/${esc(b.id)}">🧾 Invoice</a>` : ''}</div></div>
+      </article>`;
+    }).join('')}</div>`
+      : `<div class="card my-empty"><img src="/img/car/dzire-1.jpg" alt="" loading="lazy"><div><h3>No trips yet</h3><p class="muted mt">Book your first ride – airport, one way, round trip or hourly. Prices include GST.</p><div class="row mt"><a class="btn" href="#/book">Book a car</a><a class="btn btn-ghost" href="#/fares">See fares</a></div></div></div>`;
+  } catch (e) { if (e.status === 401) { location.hash = '#/login?next=/my'; return; } $('#mlist').innerHTML = `<div class="alert err">${esc(e.message)}</div>`; }
 }
 
 // ---------- Booking detail / itinerary / live tracking ----------

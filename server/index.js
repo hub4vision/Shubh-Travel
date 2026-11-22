@@ -625,7 +625,8 @@ app.post('/api/auth/password', requireCustomer, (req, res) => {
 
 app.get('/api/me/bookings', requireCustomer, (req, res) => {
   const rows = db.prepare('SELECT * FROM bookings WHERE customer_id = ? OR phone_hash = ? ORDER BY pickup_at DESC LIMIT 100').all(req.customer.id, req.customer.phone_hash);
-  res.json(rows.map((r) => { const b = hydrate(r); return { id: b.id, status: b.status, statusLabel: STATUS_LABELS[b.status], pickupAt: b.pickup_at, pickup: b.pickup_name, drop: b.drop_name, total: b.total, invoiceNo: b.invoice_no }; }));
+  res.json(rows.map((r) => { const b = hydrate(r); return { id: b.id, status: b.status, statusLabel: STATUS_LABELS[b.status], pickupAt: b.pickup_at, pickup: b.pickup_name, drop: b.drop_name, total: b.total, invoiceNo: b.invoice_no,
+    tripType: b.trip_type, paymentStatus: b.payment_status, billing: b.billing || 'personal', distanceKm: b.distance_km }; }));
 });
 
 app.get('/api/bookings/:id', (req, res) => res.json(serialize(authBooking(req), { admin: isAdmin(req) })));
