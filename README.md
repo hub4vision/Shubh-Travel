@@ -37,6 +37,16 @@ Set the car's **GPS device ID** in Owner → Fleet & GPS, then use one of these:
 - **Driver's phone:** install the free *Traccar Client* app (Android/iOS), set server URL `https://<domain>/gps/osmand` and identifier = device ID.
 - **Vendor API/webhook:** `POST /api/gps/ping`, header `X-Device-Key: <GPS_DEVICE_KEY>`, body `{deviceId, lat, lng, speed, heading, ts}` (a single object or an array).
 
+## Deploy the demo on Render (free)
+1. Create an empty **private** repo on github.com (no README), then push to it:
+   `git remote add origin https://github.com/<you>/shubh-travel.git` and `git push -u origin main`
+2. On render.com, choose **New > Blueprint**, pick the repo, and click **Apply**. `render.yaml` sets up everything, and you can leave the phone, UPI and GSTIN fields blank for now.
+3. Find the generated admin password under Render > shubh-travel > **Environment** > `ADMIN_PASSWORD`.
+4. The site runs at `https://shubh-travel-xxxx.onrender.com`. On the free plan it sleeps after 15 minutes idle (the first load takes about 1 minute) and the database resets on every redeploy.
+5. Drive the demo car remotely with `npm run simulate -- <BOOKING_ID> --url https://<your-render-url>`.
+
+The server will not start in production with the default admin password or secret key.
+
 ## Go-live checklist
 1. Copy `.env.example` to `.env` and set the admin password, secret key, UPI ID, phone, GSTIN, and SMS/SMTP gateway. Set `SHOW_OTP=0`.
 2. Host on any Node 22.13+ server (Render, Railway, a VPS, etc.) behind HTTPS. HTTPS is required for PWA install and GPS location. Back up the `data/` folder (SQLite DB + ID uploads).
