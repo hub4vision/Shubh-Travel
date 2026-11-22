@@ -378,6 +378,20 @@ app.post('/api/quote', wrap(async (req, res) => {
   res.json({ from: trip.from, to: trip.to, pickupAt: trip.pickupAt, route, fare });
 }));
 
+// Quick UPI payment (any amount, e.g. ₹1 test, balance or tip) into one of our UPI accounts. Only builds a QR/link.
+app.get('/api/upi-qr', wrap(async (req, res) => {
+  rateLimit('upiqr:' + req.ip, 60, 60000);
+  const amount = Math.round(Number(req.query.amount) * 100) / 100;
+  if (!(amount >= 1 && amount <= 100000)) throw bad('Enter an amount between ₹1 and ₹1,00,000');
+  const accounts = cfg.business.upiAccounts;
+  const acc = accounts.find((a) => a.key === req.query.to) || accounts[0];
+  const note = String(req.query.note || 'Shubh-Travel payment').replace(/[^\w .,/-]/g, '').slice(0, 50) || 'Shubh-Travel payment';
+  const u = new URLSearchParams({ pa: acc.upiId, pn: cfg.business.upiName, am: amount.toFixed(2), cu: 'INR', tn: note });
+  const upiLink = 'upi://pay?' + u.toString().replace(/\+/g, '%20').replace(/%40/g, '@');
+  res.json({ amount, account: acc.key, accounts: accounts.map(({ key, label, upiId }) => ({ key, label, upiId })), upiId: acc.upiId, payee: cfg.business.upiName,
+    upiLink, qr: await QRCode.toDataURL(upiLink, { margin: 1, width: 280 }) });
+}));
+
 app.post('/api/validate-id', (req, res) => {
   const r = V.validateId(req.body.type, req.body.number);
   res.json({ ok: r.ok, error: r.error, masked: r.ok ? V.maskId(req.body.type, r.normalized) : undefined });
