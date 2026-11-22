@@ -14,6 +14,7 @@ const { sendOtp, sendSms, sendEmail, sendWhatsApp, sendToPhone, whatsappMode } =
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
+app.use(require('compression')({ threshold: 1024 }));   // gzip text responses (HTML, JS, CSS, JSON)
 app.use(express.json({ limit: '4mb' }));
 // Content-Security-Policy: scripts only from this site + the SRI-pinned Leaflet on unpkg; no inline scripts.
 const CSP = [
@@ -383,6 +384,7 @@ app.get('/api/config', (req, res) => {
       features: ['AC', 'GPS tracked', 'Dashcam (front + cabin recording)', 'Company-fitted music system (Bluetooth / USB / FM)', 'CNG + Petrol', '4 seats + driver', 'Boot ~378 L', 'Mobile charger', 'First-aid kit', 'Verified driver'],
     },
     rateCard: rc,
+    places: geo.PLACES.map(({ name, city, lat, lng, airport }) => ({ name, city, lat, lng, airport: !!airport })),
     otpDevMode: cfg.showOtp,
   });
 });
@@ -1324,8 +1326,26 @@ app.get('/api/admin/track/:number', requireAdmin, (req, res) => {
 // Fleet partners ("Attach your car") and drivers ("Drive with us"): applications, strict rules, review stages
 require('./partners').register(app, { db, cfg, sec, V, issueOtp, checkOtp, sendToPhone, sendEmail, rateLimit, requireAdmin, audit, bad, HttpError, wrap, encPII, decPII, phoneHash, dataDir, geo });
 
+// Production serves the minified bundle (public/dist/app.min.js, built with `npm run build`) and never the readable
+// source modules in public/js, so the app's code is not handed out as-is.
+const DIST = path.join(__dirname, '..', 'public', 'dist', 'app.min.js');
+if ((process.env.NODE_ENV === 'production' || process.env.SERVE_BUNDLE === '1') && fs.existsSync(DIST)) {
+  const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8')
+    .replace('src="/js/app.js"', `src="/dist/app.min.js?v=${fs.statSync(DIST).mtimeMs.toString(36)}"`);
+  app.get(['/', '/index.html'], (req, res) => res.set('Cache-Control', 'no-cache').type('html').send(indexHtml));
+  app.use('/js', (req, res) => res.status(404).type('text/plain').send('Not found'));
+}
+
+// SEO landing pages (/delhi-to-agra-taxi …), sitemap.xml, robots.txt
+const seoSlugs = require('./seo').register(app, cfg);
+
 app.use(express.static(path.join(__dirname, '..', 'public'), {
-  setHeaders: (res, file) => { if (/sw\.js$|\.webmanifest$|index\.html$/.test(file)) res.set('Cache-Control', 'no-cache'); },
+  // HTML / service worker / manifest: always revalidate. Photos: cached 7 days. JS/CSS: revalidate (cheap 304s via ETag).
+  setHeaders: (res, file) => {
+    if (/sw\.js$|\.webmanifest$|index\.html$|credits\.json$/.test(file)) res.set('Cache-Control', 'no-cache');
+    else if (/\.(webp|png|jpe?g|svg|ico)$/.test(file)) res.set('Cache-Control', 'public, max-age=604800');
+    else res.set('Cache-Control', 'public, max-age=0, must-revalidate');
+  },
 }));
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));

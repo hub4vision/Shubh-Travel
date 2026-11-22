@@ -1,7 +1,7 @@
 {
  "agra": [
   {
-   "file": "agra-1.jpg",
+   "file": "agra-1.webp",
    "caption": "Taj Mahal",
    "author": "Yann; edited by King of Hearts",
    "license": "CC BY-SA 4.0",
@@ -9,7 +9,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Taj_Mahal,_Agra,_India_edit2.jpg"
   },
   {
-   "file": "agra-2.jpg",
+   "file": "agra-2.webp",
    "caption": "Agra Fort",
    "author": "Jakub Hałun",
    "license": "CC BY-SA 4.0",
@@ -17,7 +17,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:20191204_Diwan-i-Khas,_Agra_Fort_0945_6640.jpg"
   },
   {
-   "file": "agra-3.jpg",
+   "file": "agra-3.webp",
    "caption": "Taj Mahal from Mehtab Bagh",
    "author": "Antrix3",
    "license": "CC BY-SA 4.0",
@@ -25,7 +25,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Aks_The_Reflection_Taj_Mahal.jpg"
   },
   {
-   "file": "agra-4.jpg",
+   "file": "agra-4.webp",
    "caption": "Itimad-ud-Daulah (Baby Taj)",
    "author": "Rohit Sharma",
    "license": "CC BY-SA 4.0",
@@ -35,7 +35,7 @@
  ],
  "mathura": [
   {
-   "file": "mathura-1.jpg",
+   "file": "mathura-1.webp",
    "caption": "Prem Mandir",
    "author": "Apurba Biswas",
    "license": "CC BY-SA 4.0",
@@ -43,7 +43,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Vrindavan_Prem_Mandir_4.jpg"
   },
   {
-   "file": "mathura-2.jpg",
+   "file": "mathura-2.webp",
    "caption": "Vishram Ghat",
    "author": "Aliva Sahoo",
    "license": "CC BY-SA 3.0",
@@ -51,7 +51,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Vishram_Ghat_(53814).jpg"
   },
   {
-   "file": "mathura-3.jpg",
+   "file": "mathura-3.webp",
    "caption": "Banke Bihari Temple",
    "author": "Kridha20",
    "license": "CC BY-SA 4.0",
@@ -59,7 +59,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Banke_Bihari_Vrindavan.jpg"
   },
   {
-   "file": "mathura-4.jpg",
+   "file": "mathura-4.webp",
    "caption": "Govind Dev Temple",
    "author": "Aliva Sahoo",
    "license": "CC BY-SA 3.0",
@@ -69,7 +69,7 @@
  ],
  "jaipur": [
   {
-   "file": "jaipur-1.jpg",
+   "file": "jaipur-1.webp",
    "caption": "Hawa Mahal",
    "author": "Chainwit.",
    "license": "CC BY-SA 4.0",
@@ -77,7 +77,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:East_facade_Hawa_Mahal_Jaipur_from_ground_level_(July_2022)_-_img_01.jpg"
   },
   {
-   "file": "jaipur-2.jpg",
+   "file": "jaipur-2.webp",
    "caption": "Amber Fort",
    "author": "Jakub Hałun",
    "license": "CC BY-SA 4.0",
@@ -85,7 +85,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Amber_Fort,_Jaipur,_20191219_1011_9509.jpg"
   },
   {
-   "file": "jaipur-3.jpg",
+   "file": "jaipur-3.webp",
    "caption": "Jal Mahal",
    "author": "Arjuncm3",
    "license": "CC BY-SA 3.0",
@@ -93,7 +93,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Jalmahal_jaipur_2013.JPG"
   },
   {
-   "file": "jaipur-4.jpg",
+   "file": "jaipur-4.webp",
    "caption": "Patrika Gate",
    "author": "Chainwit.",
    "license": "CC BY-SA 4.0",
@@ -103,7 +103,7 @@
  ],
  "chandigarh": [
   {
-   "file": "chandigarh-2.jpg",
+   "file": "chandigarh-2.webp",
    "caption": "Sukhna Lake",
    "author": "Original: Biswarup Ganguly Derivative work: UnpetitproleX",
    "license": "CC BY 3.0",
@@ -111,7 +111,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Shikara_-_Sukhna_Lake_-_Chandigarh_2016-08-07_(edit).jpg"
   },
   {
-   "file": "chandigarh-1.jpg",
+   "file": "chandigarh-1.webp",
    "caption": "Rock Garden",
    "author": "Ijon",
    "license": "CC BY-SA 4.0",
@@ -119,7 +119,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Chandigarh_Rock_Garden_4.jpg"
   },
   {
-   "file": "chandigarh-3.jpg",
+   "file": "chandigarh-3.webp",
    "caption": "Open Hand Monument",
    "author": "Raakesh Blokhra",
    "license": "CC BY-SA 2.0",
@@ -127,7 +127,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Open_Hand_monument,_Chandigarh.jpg"
   },
   {
-   "file": "chandigarh-4.jpg",
+   "file": "chandigarh-4.webp",
    "caption": "Capitol Complex",
    "author": "duncid",
    "license": "CC BY-SA 2.0",
@@ -137,7 +137,7 @@
  ],
  "haridwar": [
   {
-   "file": "haridwar-2.jpg",
+   "file": "haridwar-2.webp",
    "caption": "Ganga Aarti",
    "author": "Athulvis",
    "license": "CC BY-SA 4.0",
@@ -145,7 +145,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Ganga_Aarti_in_Haridwar.jpg"
   },
   {
-   "file": "haridwar-1.jpg",
+   "file": "haridwar-1.webp",
    "caption": "Har Ki Pauri",
    "author": "Whispyhistory",
    "license": "CC BY-SA 4.0",
@@ -153,7 +153,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Har_Ki_Pauri_and_Clock_Tower_of_Haridwar.jpg"
   },
   {
-   "file": "haridwar-3.jpg",
+   "file": "haridwar-3.webp",
    "caption": "Ganga ghats",
    "author": "Subhrajyoti07",
    "license": "CC BY-SA 4.0",
@@ -161,7 +161,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:View_of_river_Ganga_from_the_foot_bridge_in_Haridwar_ghat.jpg"
   },
   {
-   "file": "haridwar-4.jpg",
+   "file": "haridwar-4.webp",
    "caption": "Chandi Devi hills",
    "author": "Ekabhishek",
    "license": "CC BY-SA 3.0",
@@ -171,7 +171,7 @@
  ],
  "rishikesh": [
   {
-   "file": "rishikesh-1.jpg",
+   "file": "rishikesh-1.webp",
    "caption": "Lakshman Jhula",
    "author": "McKay Savage from London, UK",
    "license": "CC BY 2.0",
@@ -179,7 +179,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Rishikesh,_Lakshman_Jhula.jpg"
   },
   {
-   "file": "rishikesh-2.jpg",
+   "file": "rishikesh-2.webp",
    "caption": "Ram Jhula",
    "author": "Paradise Chronicle",
    "license": "CC BY-SA 4.0",
@@ -187,7 +187,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Ram_Jhula_footbridge_-_Rishikesh.jpg"
   },
   {
-   "file": "rishikesh-3.jpg",
+   "file": "rishikesh-3.webp",
    "caption": "Triveni Ghat",
    "author": "Bhuvi Uniyal",
    "license": "CC BY-SA 4.0",
@@ -195,7 +195,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Ganga_Arti_At_Triveni_Ghat_In_Rishikesh.jpg"
   },
   {
-   "file": "rishikesh-4.jpg",
+   "file": "rishikesh-4.webp",
    "caption": "River rafting on the Ganga",
    "author": "EzhilanG",
    "license": "CC BY-SA 4.0",
@@ -205,7 +205,7 @@
  ],
  "dehradun": [
   {
-   "file": "dehradun-1.jpg",
+   "file": "dehradun-1.webp",
    "caption": "Forest Research Institute",
    "author": "Torarne",
    "license": "CC BY-SA 4.0",
@@ -213,7 +213,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Forest_Research_Institute_campus,_Dehradun,_India.jpg"
   },
   {
-   "file": "dehradun-2.jpg",
+   "file": "dehradun-2.webp",
    "caption": "Sahastradhara",
    "author": "Azhar23mak",
    "license": "CC BY-SA 4.0",
@@ -221,7 +221,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:DRIKUNG_KAGYU_BUDDHIST_TEMPLE_NEAR_SAHASTRADHARA,_DEHRADUN_,UTTARAKHAND.jpg"
   },
   {
-   "file": "dehradun-3.jpg",
+   "file": "dehradun-3.webp",
    "caption": "Robbers Cave",
    "author": "Daniel Romanson",
    "license": "CC0",
@@ -229,7 +229,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Section_of_Robber_Cave_Dehradun_Uttarakhand_India.jpg"
   },
   {
-   "file": "dehradun-4.jpg",
+   "file": "dehradun-4.webp",
    "caption": "Mussoorie hills (35 km)",
    "author": "आर्या जोशी",
    "license": "CC BY-SA 4.0",
@@ -239,7 +239,7 @@
  ],
  "nainital": [
   {
-   "file": "nainital-2.jpg",
+   "file": "nainital-2.webp",
    "caption": "Boating on Naini Lake",
    "author": "Slyronit",
    "license": "CC BY-SA 4.0",
@@ -247,7 +247,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Boats_on_Nainital_Lake_02.jpg"
   },
   {
-   "file": "nainital-1.jpg",
+   "file": "nainital-1.webp",
    "caption": "Naini Lake",
    "author": "Praveen Singh Bisht",
    "license": "CC BY 2.0",
@@ -255,7 +255,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Naini_Lake,_Nainital,_Uttarakhand,_India.jpg"
   },
   {
-   "file": "nainital-3.jpg",
+   "file": "nainital-3.webp",
    "caption": "Bhimtal (22 km)",
    "author": "Subhrajyoti07",
    "license": "CC BY-SA 4.0",
@@ -263,7 +263,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Panoramic_view_of_Bhimtal_lake_from_Aquarium_Island_Cafe_by_The_Lake_Hill.jpg"
   },
   {
-   "file": "nainital-4.jpg",
+   "file": "nainital-4.webp",
    "caption": "Nainital Mall Road",
    "author": "Sanjoy",
    "license": "CC BY 2.0",
@@ -273,7 +273,7 @@
  ],
  "shimla": [
   {
-   "file": "shimla-1.jpg",
+   "file": "shimla-1.webp",
    "caption": "Christ Church",
    "author": "ShashankSharma2511",
    "license": "CC BY 3.0",
@@ -281,7 +281,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Christ_Church,_Shimla.jpg"
   },
   {
-   "file": "shimla-2.jpg",
+   "file": "shimla-2.webp",
    "caption": "The Ridge",
    "author": "ShashankSharma2511",
    "license": "CC BY 3.0",
@@ -289,7 +289,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Ridge,_Shimla.JPG"
   },
   {
-   "file": "shimla-3.jpg",
+   "file": "shimla-3.webp",
    "caption": "Kalka–Shimla toy train",
    "author": "Rajani Gairshail",
    "license": "CC BY-SA 4.0",
@@ -297,7 +297,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Train_at_Summer_Hill_railway_station_on_the_Kalka%E2%80%93Shimla_Railway,1.jpg"
   },
   {
-   "file": "shimla-4.jpg",
+   "file": "shimla-4.webp",
    "caption": "Shimla town",
    "author": "KennyOMG",
    "license": "CC BY-SA 4.0",
@@ -307,7 +307,7 @@
  ],
  "manali": [
   {
-   "file": "manali-1.jpg",
+   "file": "manali-1.webp",
    "caption": "Solang Valley",
    "author": "Bleezebub",
    "license": "CC BY-SA 4.0",
@@ -315,7 +315,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Solang_valley_under_snow,_2015.jpg"
   },
   {
-   "file": "manali-2.jpg",
+   "file": "manali-2.webp",
    "caption": "Hidimba Devi Temple",
    "author": "Ganesh Mohan T",
    "license": "CC BY-SA 4.0",
@@ -323,7 +323,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Hidimba_Devi_Temple,_Dhungri_Manali_2.jpg"
   },
   {
-   "file": "manali-3.jpg",
+   "file": "manali-3.webp",
    "caption": "Rohtang Pass",
    "author": "Timothy Gonsalves",
    "license": "CC BY-SA 4.0",
@@ -331,7 +331,7 @@
    "source": "https://commons.wikimedia.org/wiki/File:Chandra_Tributary_Rohtang_Lahaul_Jul19_D72_10383.jpg"
   },
   {
-   "file": "manali-4.jpg",
+   "file": "manali-4.webp",
    "caption": "Beas River",
    "author": "In Transit",
    "license": "CC BY 4.0",

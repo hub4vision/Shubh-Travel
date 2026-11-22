@@ -8,7 +8,7 @@ const routePhotos = () => (photosP ||= fetch('/img/routes/credits.json', { cache
 // Popular one-way routes from Delhi NCR (fixed prices incl. GST): photo card → gallery; "Book now" starts a booking
 export function routeCards(rc) {
   routePhotos().then((ph) => document.querySelectorAll('[data-cover]').forEach((img) => {
-    const p = ph[img.dataset.cover]?.[0]; if (p) img.src = '/img/routes/' + p.file;
+    const p = ph[img.dataset.cover]?.[0]; if (p) img.src = '/img/routes/' + p.file.replace('.webp', '-s.webp');
   }));
   return `<div class="routes-wrap"><button type="button" class="routes-nav prev" data-rscroll="-1" aria-label="Previous routes"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <div class="routes">${(rc.popularRoutes || []).map((r) => `<div class="route-card">
@@ -34,9 +34,9 @@ async function openGallery(routeKey) {
   dlg.innerHTML = `<div class="gal-box">
     <div class="gal-head"><div><div class="small muted">Delhi NCR → ${esc(r.to)} · ~${r.km} km · one way</div><b>${esc(r.to)} by Dzire · ${inr(r.price)}</b> <span class="small muted">incl. GST</span></div>
       <div class="row"><a class="btn btn-sm" href="#/book?route=${esc(r.key)}" data-galclose>Book now →</a><button type="button" class="gal-x" data-galclose aria-label="Close">✕</button></div></div>
-    <div class="gal-main"><button type="button" class="gal-arrow l" data-gstep="-1" aria-label="Previous photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><img alt=""><span class="gal-car"><img src="/img/car/dzire-1.jpg" alt="">AC Dzire · GPS · Dashcam · 4 seats</span><button type="button" class="gal-arrow r" data-gstep="1" aria-label="Next photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+    <div class="gal-main"><button type="button" class="gal-arrow l" data-gstep="-1" aria-label="Previous photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><img alt=""><span class="gal-car"><img src="/img/car/dzire-1-s.webp" alt="">AC Dzire · GPS · Dashcam · 4 seats</span><button type="button" class="gal-arrow r" data-gstep="1" aria-label="Next photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
     <div class="gal-cap"></div>
-    <div class="gal-thumbs">${ph.map((p, n) => `<button type="button" data-gi="${n}" aria-label="${esc(p.caption)}"><img src="/img/routes/${esc(p.file)}" alt="" loading="lazy"></button>`).join('')}</div></div>`;
+    <div class="gal-thumbs">${ph.map((p, n) => `<button type="button" data-gi="${n}" aria-label="${esc(p.caption)}"><img src="/img/routes/${esc(p.file.replace('.webp', '-s.webp'))}" alt="" loading="lazy"></button>`).join('')}</div></div>`;
   const show = (n) => {
     i = (n + ph.length) % ph.length; const p = ph[i];
     dlg.querySelector('.gal-main img').src = '/img/routes/' + p.file; dlg.querySelector('.gal-main img').alt = p.caption;
@@ -79,7 +79,7 @@ const creditHtml = (c) => c ? `<b>${esc(c.caption)}</b> · Shubh-Travel · <a cl
 function fillCarCredits() {
   carCredits().then((cs) => document.querySelectorAll('[data-carcredit]').forEach((el) => { el.innerHTML = creditHtml(cs[+el.dataset.carcredit]); }));
 }
-const carPhoto = (n = 0, extra = '') => `<figure class="car-photo ${extra}"><img src="/img/car/dzire-${n + 1}.jpg" alt="Maruti Suzuki Dzire" loading="lazy"><figcaption class="small muted" data-carcredit="${n}"></figcaption></figure>`;
+const carPhoto = (n = 0, extra = '') => `<figure class="car-photo ${extra}"><img src="/img/car/dzire-${n + 1}.webp" alt="Maruti Suzuki Dzire" loading="lazy"><figcaption class="small muted" data-carcredit="${n}"></figcaption></figure>`;
 
 // ---------- Home ----------
 export function renderHome(main) {
@@ -227,10 +227,10 @@ export function renderFleet(main) {
   fillCarCredits();
   carCredits().then((cs) => {
     const box = main.querySelector('.car-thumbs'); if (!box) return;
-    box.innerHTML = cs.map((p, n) => `<button type="button" data-carthumb="${n}" class="${n ? '' : 'on'}" title="${esc(p.caption)}" aria-label="${esc(p.caption)}"><img src="/img/car/${esc(p.file)}" alt="" loading="lazy"></button>`).join('');
+    box.innerHTML = cs.map((p, n) => `<button type="button" data-carthumb="${n}" class="${n ? '' : 'on'}" title="${esc(p.caption)}" aria-label="${esc(p.caption)}"><img src="/img/car/${esc(p.file.replace('.webp', '-s.webp'))}" alt="" loading="lazy"></button>`).join('');
     box.querySelectorAll('img').forEach((im) => { im.onerror = () => im.closest('button')?.remove(); });
     const mainImg = main.querySelector('.car-main img');
-    mainImg.onerror = () => { if (!/dzire-1\.jpg$/.test(mainImg.src)) { mainImg.src = '/img/car/dzire-1.jpg'; main.querySelector('.car-main [data-carcredit]').dataset.carcredit = 0; fillCarCredits(); } };
+    mainImg.onerror = () => { if (!/dzire-1\.webp$/.test(mainImg.src)) { mainImg.src = '/img/car/dzire-1.webp'; main.querySelector('.car-main [data-carcredit]').dataset.carcredit = 0; fillCarCredits(); } };
     box.onclick = (e) => {
       const b = e.target.closest('[data-carthumb]'); if (!b) return;
       const n = +b.dataset.carthumb, fig = main.querySelector('.car-main');
@@ -307,7 +307,7 @@ export async function renderMy(main) {
           <div class="my-actions">${payNow ? `<a class="btn btn-sm" href="#/booking/${esc(b.id)}">Pay now</a>` : ''}<a class="btn btn-sm ${payNow ? 'btn-ghost' : ''}" href="#/booking/${esc(b.id)}">${['assigned', 'on_trip'].includes(b.status) ? 'Track live' : 'View'}</a>${b.invoiceNo ? `<a class="btn btn-sm btn-ghost" href="#/invoice/${esc(b.id)}">🧾 Invoice</a>` : ''}</div></div>
       </article>`;
     }).join('')}</div>`
-      : `<div class="card my-empty"><img src="/img/car/dzire-1.jpg" alt="" loading="lazy"><div><h3>No trips yet</h3><p class="muted mt">Book your first ride – airport, one way, round trip or hourly. Prices include GST.</p><div class="row mt"><a class="btn" href="#/book">Book a car</a><a class="btn btn-ghost" href="#/fares">See fares</a></div></div></div>`;
+      : `<div class="card my-empty"><img src="/img/car/dzire-1-s.webp" alt="" loading="lazy"><div><h3>No trips yet</h3><p class="muted mt">Book your first ride – airport, one way, round trip or hourly. Prices include GST.</p><div class="row mt"><a class="btn" href="#/book">Book a car</a><a class="btn btn-ghost" href="#/fares">See fares</a></div></div></div>`;
   } catch (e) { if (e.status === 401) { location.hash = '#/login?next=/my'; return; } $('#mlist').innerHTML = `<div class="alert err">${esc(e.message)}</div>`; }
 }
 
@@ -538,7 +538,7 @@ export async function renderInvoice(main, id) {
 export async function renderCredits(main) {
   main.innerHTML = '<div class="wrap"><h1 class="sec-title">Photo credits</h1><p class="sec-sub">Photos on this website are used under free Creative Commons licences. We thank the photographers.</p><div id="crd"><span class="spinner"></span></div></div>';
   const [car, routes] = await Promise.all([carCredits(), routePhotos()]);
-  const row = (x, dir) => `<tr><td><img src="/img/${dir}/${esc(x.file)}" alt="" loading="lazy" class="cr-thumb"></td><td><b>${esc(x.caption)}</b>${x.edited ? `<br><span class="small muted">Edited by Shubh-Travel: ${esc(x.edited)}</span>` : ''}</td>
+  const row = (x, dir) => `<tr><td><img src="/img/${dir}/${esc(x.file.replace('.webp', '-s.webp'))}" alt="" loading="lazy" class="cr-thumb"></td><td><b>${esc(x.caption)}</b>${x.edited ? `<br><span class="small muted">Edited by Shubh-Travel: ${esc(x.edited)}</span>` : ''}</td>
     <td><a href="${esc(x.source)}" target="_blank" rel="noopener">${esc(x.author)}</a></td><td>${x.licenseUrl ? `<a href="${esc(x.licenseUrl)}" target="_blank" rel="noopener">${esc(x.license)}</a>` : esc(x.license)}</td></tr>`;
   const table = (rows) => `<div class="card tbl-wrap" style="padding:0"><table class="tbl"><thead><tr><th></th><th>Photo</th><th>Photographer (source)</th><th>Licence</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   $('#crd').innerHTML = `<h2 class="mb">Our car</h2>${table(car.map((x) => row(x, 'car')).join(''))}

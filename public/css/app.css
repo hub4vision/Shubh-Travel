@@ -189,6 +189,10 @@ input.invalid,select.invalid{border-color:var(--err)}
 .pax-grid{grid-template-columns:110px 2fr 1fr 1fr}
 @media (max-width:720px){.pax-grid{grid-template-columns:1fr 2fr}}
 .pax-child{background:#fffbeb;border-color:#fde68a}
+/* SEO landing pages */
+.seo-nav{display:flex;align-items:center;gap:18px;flex-wrap:wrap}.seo-nav a{color:#fff;font-weight:500}.seo-nav a.btn{color:var(--tx)}
+@media (max-width:860px){.seo-nav a:not(.btn){display:none}}
+.tbl-wrap,.card{min-width:0}
 /* partner pages */
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:.82rem;font-weight:600;color:var(--tx);background:#fff}

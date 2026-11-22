@@ -4,6 +4,8 @@ Cab booking site for Shubh Collection (brand Shubh-Travel), Delhi NCR. Live: htt
 
 ## Always
 - **Update `PROJECT_PLAN.md`** (status table, open items, change log) after every change you ship.
+- Run `npm run build` after any change in `public/js/` and commit `public/dist/app.min.js` – production serves only this minified bundle (the readable `/js/*` files return 404 there).
+- Run the full regression with `node test/run-all.js` (12 suites, every trip type) before deploying.
 - Bump the service-worker cache version in `public/sw.js` (`shubh-travel-vNN`) whenever any file in `public/` changes; add new JS files to its `SHELL` list.
 - Run `npm test` (unit) before committing; run the integration tests in `test/integration/` when touching server logic (see `test/integration/README.md`).
 - Commit messages end with the Co-Authored-By line; push to `main`; then deploy (skill: `deploy-shubh-travel`).

@@ -82,6 +82,7 @@ export function fitAll(map, layers) {
 }
 
 // ---------- place autocomplete ----------
+const placeCache = new Map();
 export function placeInput(input, onPick) {
   const wrap = input.closest('.ac');
   const list = document.createElement('div');
@@ -93,9 +94,23 @@ export function placeInput(input, onPick) {
       : '<div class="small muted" style="padding:10px">No matches – try another name or pick on map</div>';
     list.hidden = false;
   };
-  const search = debounce(async () => {
-    try { items = await api('/api/places?q=' + encodeURIComponent(input.value)); hl = -1; render(); } catch { /* ignore */ }
-  }, 250);
+  // Instant: popular places come with the site config, so suggestions show on the first keystroke.
+  // Then (3+ letters, few local hits) the server adds map search results; answers are cached per query.
+  const local = (q) => { q = q.trim().toLowerCase(); return (state.config?.places || []).filter((p) => !q || `${p.name} ${p.city}`.toLowerCase().includes(q)).slice(0, 8); };
+  const remote = debounce(async (q) => {
+    try {
+      const r = placeCache.get(q) || await api('/api/places?q=' + encodeURIComponent(q));
+      placeCache.set(q, r);
+      if (input.value.trim() !== q) return;
+      const seen = new Set(items.map((x) => x.name.toLowerCase()));
+      items = [...items, ...r.filter((x) => !seen.has(x.name.toLowerCase()))].slice(0, 10); render();
+    } catch { /* keep local results */ }
+  }, 220);
+  const search = () => {
+    const q = input.value.trim();
+    items = local(q); hl = -1; render();
+    if (q.length >= 3 && items.length < 5) remote(q);
+  };
   const choose = (p) => { input.value = p.name; input.dataset.picked = '1'; list.hidden = true; onPick(p); };
   input.addEventListener('input', () => { input.dataset.picked = ''; search(); });
   input.addEventListener('focus', () => { if (!input.value) search(); });

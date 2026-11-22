@@ -1,6 +1,6 @@
 // Offline app shell. API calls always go to network (never cached: bookings, OTP, payments are live data).
-const CACHE = 'shubh-travel-v37';
-const SHELL = ['/', '/index.html', '/css/app.css', '/js/app.js', '/js/core.js', '/js/booking.js', '/js/pages.js', '/js/admin.js', '/js/account.js', '/js/company.js', '/js/live.js', '/js/pay.js', '/js/chat.js', '/js/partner.js', '/manifest.webmanifest', '/icons/icon-192.png'];
+const CACHE = 'shubh-travel-v40';
+const SHELL = ['/', '/css/app.css', '/manifest.webmanifest', '/icons/icon-192.png']; // app JS is cached on first use (network-first below)
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {

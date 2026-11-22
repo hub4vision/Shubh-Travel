@@ -23,7 +23,7 @@ export function renderLogin(main, params) {
           <li><b>🧾 GST invoices</b><span>Download any time for office claims</span></li>
           <li><b>🔒 Private & encrypted</b><span>Mobile, email and ID stored encrypted</span></li>
         </ul>
-        <img class="auth-car" src="/img/car/dzire-1.jpg" alt="Shubh-Travel Maruti Suzuki Dzire" loading="lazy">
+        <img class="auth-car" src="/img/car/dzire-1-s.webp" alt="Shubh-Travel Maruti Suzuki Dzire" loading="lazy">
       </div>
     </aside>
     <div class="auth-main">
