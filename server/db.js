@@ -133,6 +133,7 @@ CREATE TABLE IF NOT EXISTS company_statements (
 // Shareable live-tracking link (one per booking/ride) and when it was sent out
 addCol('bookings', 'share_token', 'TEXT');
 addCol('bookings', 'live_sent_at', 'TEXT');
+addCol('bookings', 'live_wa_at', 'TEXT'); // shared manually from the owner's own WhatsApp (free)
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS ux_bookings_share_token ON bookings(share_token)');
 addCol('bookings', 'company_id', 'INTEGER REFERENCES companies(id)');
 addCol('bookings', 'billing', "TEXT NOT NULL DEFAULT 'personal'"); // personal | company

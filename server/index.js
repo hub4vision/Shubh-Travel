@@ -9,7 +9,7 @@ const { calculateFare, rentalExtras } = require('./fare');
 const geo = require('./geo');
 const V = require('./validate');
 const sec = require('./security');
-const { sendOtp, sendSms, sendEmail, sendWhatsApp } = require('./notify');
+const { sendOtp, sendSms, sendEmail, sendWhatsApp, sendToPhone, whatsappMode } = require('./notify');
 
 const app = express();
 app.disable('x-powered-by');
@@ -670,24 +670,35 @@ function liveWindow(b, now = Date.now()) {
 const istTime = (iso) => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true, day: 'numeric', month: 'short' });
 
 // Send the link by SMS + WhatsApp (+ email) to the customer, the company travel desk (B2B) and the owner
-async function sendLiveLink(id, by, req) {
-  const b = getBooking(id);
+// The live-link message and who gets it: customer, company travel desk (B2B) and the owner
+function liveMessage(b, req) {
   const url = liveUrl(b, req);
   const v = b.vehicle_id ? db.prepare('SELECT number, model, driver_name FROM vehicles WHERE id = ?').get(b.vehicle_id) : null;
   const w = liveWindow(b);
-  const msg = `${cfg.business.name}: track your cab live for booking ${b.id}${v ? ` – ${v.model} ${v.number}${v.driver_name ? `, driver ${v.driver_name}` : ''}` : ''}. Pickup ${istTime(b.pickup_at)} from ${b.pickup_name}. ${url} (active from ${istTime(w.activeFrom)} until the trip ends)`;
+  const cab = v ? `${v.model} ${v.number}${v.driver_name ? `, driver ${v.driver_name}` : ''}` : 'cab details shared soon';
+  const text = `${cfg.business.name}: track your cab live for booking ${b.id} – ${cab}. Pickup ${istTime(b.pickup_at)} from ${b.pickup_name}. ${url} (active from ${istTime(w.activeFrom)} until the trip ends)`;
   const phones = new Map(); // phone → who
   if (b.phone) phones.set(V.normPhone(b.phone), 'customer');
   if (b.company_id) for (const m of db.prepare("SELECT phone_enc FROM company_members WHERE company_id = ? AND role = 'admin'").all(b.company_id)) { const p = decPII(m.phone_enc); if (p && !phones.has(p)) phones.set(p, 'company'); }
   const ownerPhone = V.normPhone(cfg.ownerAlertPhone || cfg.business.phone);
   if (V.validPhone(ownerPhone) && !phones.has(ownerPhone)) phones.set(ownerPhone, 'owner');
+  // Variables for the approved WhatsApp template "live_tracking_link": {{1}} booking, {{2}} cab, {{3}} pickup time & place, {{4}} link
+  const tpl = { name: cfg.whatsappMeta.templates.live, params: [b.id, cab, `${istTime(b.pickup_at)} from ${b.pickup_name}`, url] };
+  return { url, text, tpl, phones };
+}
+
+// Send by WhatsApp (SMS only as fallback) + email
+async function sendLiveLink(id, by, req) {
+  const b = getBooking(id);
+  const { url, text, tpl, phones } = liveMessage(b, req);
   const emails = [...new Set([b.email, cfg.ownerAlertEmail || cfg.business.email].filter((e) => V.validEmail(e)))];
-  const results = await Promise.all([
-    ...[...phones.keys()].flatMap((p) => [sendSms(p, msg), sendWhatsApp(p, msg)]),
-    ...emails.map((e) => sendEmail(e, `${cfg.business.name} – live tracking for booking ${b.id}`, msg)),
-  ]);
+  const results = (await Promise.all([
+    ...[...phones.keys()].map((p) => sendToPhone(p, text, tpl)),
+    ...emails.map((e) => sendEmail(e, `${cfg.business.name} – live tracking for booking ${b.id}`, text).then((r) => [r])),
+  ])).flat();
   db.prepare('UPDATE bookings SET live_sent_at = ? WHERE id = ?').run(nowIso(), b.id);
-  logEvent(b.id, 'live_link', `Live tracking link sent by SMS/WhatsApp to ${[...new Set(phones.values())].join(', ')}${emails.length ? ' and email' : ''}`, by || 'system');
+  const channels = [...new Set(results.filter((r) => r.mode !== 'console').map((r) => r.channel))];
+  logEvent(b.id, 'live_link', `Live tracking link sent${channels.length ? ` by ${channels.join(' + ')}` : ' (test mode – no WhatsApp/SMS account connected yet)'} to ${[...new Set(phones.values())].join(', ')}${emails.length ? ' and email' : ''}`, by || 'system');
   return { url, recipients: phones.size + emails.length, results };
 }
 // Auto-send once: when the cab is assigned and pickup is within the lead window (or the trip has started)
@@ -739,6 +750,31 @@ app.post('/api/admin/bookings/:id/send-live', requireAdmin, wrap(async (req, res
   const r = await sendLiveLink(b.id, who(req), req);
   res.json({ ok: true, url: r.url, recipients: r.recipients });
 }));
+
+// Free WhatsApp: rides whose live link is due now (pickup within 20 min, or on trip) and not yet shared by the owner
+// from their own WhatsApp. The dashboard shows one-tap "Send on WhatsApp" buttons (wa.me) for each recipient.
+app.get('/api/admin/live-due', requireAdmin, (req, res) => {
+  const soon = new Date(Date.now() + cfg.liveLeadMin * 60000).toISOString();
+  const rows = db.prepare("SELECT * FROM bookings WHERE status IN ('assigned','on_trip') AND vehicle_id IS NOT NULL AND live_wa_at IS NULL AND (pickup_at <= ? OR status = 'on_trip') AND pickup_at >= ? ORDER BY pickup_at")
+    .all(soon, new Date(Date.now() - 12 * 3600000).toISOString()).map(hydrate);
+  res.json({ whatsapp: whatsappMode(), leadMin: cfg.liveLeadMin, rides: rows.map((b) => {
+    const m = liveMessage(b, req);
+    return { id: b.id, pickupAt: b.pickup_at, pickup: b.pickup_name, customer: b.customer_name, status: b.status, autoSentAt: b.live_sent_at, text: m.text, url: m.url,
+      recipients: [...m.phones].filter(([, who]) => who !== 'owner').map(([phone, who]) => ({ phone, who })) };
+  }) });
+});
+app.post('/api/admin/bookings/:id/whatsapp-shared', requireAdmin, (req, res) => {
+  const b = getBooking(req.params.id);
+  db.prepare('UPDATE bookings SET live_wa_at = COALESCE(live_wa_at, ?) WHERE id = ?').run(nowIso(), b.id);
+  logEvent(b.id, 'live_link', `Live tracking link shared on WhatsApp by the office${req.body.to ? ` (${String(req.body.to).slice(0, 20)})` : ''}`, who(req));
+  res.json({ ok: true });
+});
+// Message + recipients for any booking (used by the "📲 WhatsApp" button in the bookings list)
+app.get('/api/admin/bookings/:id/live-message', requireAdmin, (req, res) => {
+  const b = getBooking(req.params.id);
+  const m = liveMessage(b, req);
+  res.json({ text: m.text, url: m.url, recipients: [...m.phones].filter(([, w]) => w !== 'owner').map(([phone, w]) => ({ phone, who: w })) });
+});
 
 // ---------- GPS ingestion ----------
 function savePing(v, p) {

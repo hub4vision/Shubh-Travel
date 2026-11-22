@@ -2,7 +2,8 @@ import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, fmtDT
 
 let tab = 'bookings';
 let trackTimer = null;
-export function stopAdminTimers() { clearInterval(trackTimer); trackTimer = null; }
+let dueTimer = null;
+export function stopAdminTimers() { clearInterval(trackTimer); trackTimer = null; clearInterval(dueTimer); dueTimer = null; }
 
 const me = () => store.get('adminUser') || { username: 'owner', name: 'Owner', role: 'owner' };
 const isOwner = () => me().role === 'owner';
@@ -68,8 +69,9 @@ async function loadStats() {
 // ---------- bookings ----------
 let vehiclesCache = [];
 async function tabBookings(el) {
-  el.innerHTML = `<div class="row mb"><input id="q" placeholder="Search ID, name or mobile" style="max-width:280px"><select id="st" style="max-width:220px"><option value="">All statuses</option>${Object.entries(state.config.statusLabels).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select><button class="btn btn-sm" id="go">Search</button></div>
+  el.innerHTML = `<div id="liveDue"></div><div class="row mb"><input id="q" placeholder="Search ID, name or mobile" style="max-width:280px"><select id="st" style="max-width:220px"><option value="">All statuses</option>${Object.entries(state.config.statusLabels).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select><button class="btn btn-sm" id="go">Search</button></div>
     <div class="card tbl-wrap" style="padding:0"><table class="tbl"><thead><tr><th>Booking</th><th>Pickup</th><th>Route</th><th>Customer</th><th>Fare / Payment</th><th>Status</th><th>Actions</th></tr></thead><tbody id="rows"><tr><td colspan="7"><span class="spinner"></span></td></tr></tbody></table></div>`;
+  loadDue(); dueTimer = setInterval(() => (document.body.contains($('#liveDue')) ? loadDue() : stopAdminTimers()), 60000);
   const load = async () => {
     try {
       const [rows, vs] = await Promise.all([api(`/api/admin/bookings?q=${encodeURIComponent($('#q').value)}&status=${$('#st').value}`, { admin: true }), api('/api/admin/vehicles', { admin: true })]);
@@ -99,6 +101,7 @@ async function tabBookings(el) {
         const ex = r.rental?.extras;
         toast(ex?.total ? `Completed – extra charges ${inr(ex.total)} ${ex.status === 'billed' ? 'billed to company' : 'due from customer'}` : 'Completed – no extra charges');
       }
+      else if (act === 'wa') { await waDialog(id); return; }
       else if (act === 'sendlive') {
         const r = await api(`/api/admin/bookings/${id}/send-live`, { method: 'POST', admin: true, body: {} });
         toast(`Live link sent by SMS/WhatsApp to ${r.recipients} contact(s)`);
@@ -136,7 +139,7 @@ function row(b) {
   if (['otp_pending', 'payment_pending'].includes(b.status)) acts.push(act('payoff', 'Mark paid (cash/call)'));
   if (['confirmed', 'assigned'].includes(b.status)) acts.push(`<select id="veh-${esc(b.id)}" style="min-height:36px;padding:6px;font-size:.85rem"><option value="">Select cab…</option>${vehiclesCache.filter((v) => v.active).map((v) => `<option ${b.vehicle?.number === v.number ? 'selected' : ''}>${esc(v.number)}</option>`).join('')}</select>`, act('assign', b.status === 'assigned' ? 'Reassign' : 'Assign'));
   if (b.status === 'assigned') acts.push(act('on_trip', '▶ Start trip', ''));
-  if (['assigned', 'on_trip'].includes(b.status)) acts.push(act('sendlive', b.live?.sentAt ? '📍 Resend live link' : '📍 Send live link'));
+  if (['assigned', 'on_trip'].includes(b.status)) acts.push(act('wa', '📲 WhatsApp live link', 'btn-ok'), act('sendlive', b.live?.sentAt ? '📍 Resend automatically' : '📍 Send automatically'));
   if (b.status === 'on_trip') acts.push(act('completed', b.rental ? '■ End rental (km/hours)' : '■ Complete trip', 'btn-ok'));
   if (b.rental?.extras?.status === 'due') acts.push(act('extrapaid', `✓ Extras ${inr(b.rental.extras.total)} received`, 'btn-ok'));
   if (!b.customer.idVerified) acts.push(act('idok', 'Mark ID verified'));
@@ -416,4 +419,49 @@ async function companyDetail(el, cid, month) {
     try { await api(`/api/admin/companies/${cid}/members/${b.dataset.rm}`, { method: 'DELETE', admin: true }); toast('Removed'); companyDetail(el, cid, st.month); }
     catch (er) { handleAuth(er); }
   };
+}
+
+
+// ---------- Free WhatsApp sending from the owner's own WhatsApp ----------
+// wa.me opens WhatsApp (phone app or WhatsApp Web) with the number and message filled in; the owner taps Send.
+const waHref = (phone, text) => `https://wa.me/91${encodeURIComponent(phone)}?text=${encodeURIComponent(text)}`;
+const whoLabel = { customer: 'Customer', company: 'Company travel desk' };
+
+async function loadDue() {
+  const box = $('#liveDue'); if (!box) return;
+  let d;
+  try { d = await api('/api/admin/live-due', { admin: true }); } catch (e) { return; }
+  if (!d.rides.length) { box.innerHTML = ''; return; }
+  const auto = d.whatsapp !== 'off';
+  box.innerHTML = `<div class="card mb" style="border-color:var(--ok)"><div class="row between mb"><h3>📲 Live links to send now (${d.rides.length})</h3>
+      <span class="small muted">${auto ? 'Sent automatically by WhatsApp. You can also send from your own WhatsApp.' : `Free: tap a button to open your WhatsApp with the message ready, then press Send. Rides appear here ${d.leadMin} min before pickup.`}</span></div>
+    ${d.rides.map((r) => `<div class="row between" style="border-top:1px solid var(--line);padding:10px 0;gap:10px">
+      <div class="small"><b>${esc(r.id)}</b> · ${esc(fmtDT(r.pickupAt))} · ${esc(r.customer)} · ${esc(r.pickup)}${r.status === 'on_trip' ? ' · <span class="badge">On trip</span>' : ''}</div>
+      <div class="row" style="gap:6px">${r.recipients.map((x) => `<a class="btn btn-sm btn-ok" target="_blank" rel="noopener" data-wa="${esc(r.id)}" data-to="${esc(x.who)}" href="${esc(waHref(x.phone, r.text))}">WhatsApp ${esc(whoLabel[x.who] || x.who)} · ${esc(x.phone)}</a>`).join('')}
+        <button class="btn btn-sm btn-ghost" data-done="${esc(r.id)}">Mark sent</button></div></div>`).join('')}</div>`;
+  box.onclick = async (e) => {
+    const a = e.target.closest('[data-wa],[data-done]'); if (!a) return;
+    const id = a.dataset.wa || a.dataset.done;
+    await api(`/api/admin/bookings/${id}/whatsapp-shared`, { method: 'POST', admin: true, body: { to: a.dataset.to } }).catch(() => {});
+    if (a.dataset.done) { toast('Marked as sent'); loadDue(); }
+    else setTimeout(loadDue, 1500);
+  };
+}
+
+async function waDialog(id) {
+  let m;
+  try { m = await api(`/api/admin/bookings/${id}/live-message`, { admin: true }); } catch (e) { return handleAuth(e); }
+  const d = document.createElement('dialog');
+  d.innerHTML = `<div class="dlg-h"><b>Send live link on WhatsApp – ${esc(id)}</b><button class="linkbtn" value="x">✕</button></div>
+    <div class="dlg-b"><p class="small muted">Opens your WhatsApp with the message ready. Free – just press Send.</p>
+      <textarea readonly rows="5" style="width:100%">${esc(m.text)}</textarea>
+      <div class="grid mt">${m.recipients.map((x) => `<a class="btn btn-ok" target="_blank" rel="noopener" data-to="${esc(x.who)}" href="${esc(waHref(x.phone, m.text))}">WhatsApp ${esc(whoLabel[x.who] || x.who)} · ${esc(x.phone)}</a>`).join('')}
+        <a class="btn btn-ghost" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(m.text)}">Choose another contact…</a></div></div>`;
+  document.body.appendChild(d); d.showModal();
+  d.querySelector('[value=x]').onclick = () => d.close();
+  d.addEventListener('close', () => d.remove());
+  d.addEventListener('click', (e) => {
+    const a = e.target.closest('a[data-to]'); if (!a) return;
+    api(`/api/admin/bookings/${id}/whatsapp-shared`, { method: 'POST', admin: true, body: { to: a.dataset.to } }).then(() => loadDue()).catch(() => {});
+  });
 }

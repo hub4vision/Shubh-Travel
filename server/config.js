@@ -29,6 +29,16 @@ module.exports = {
   // Owner's mobile/email that also receive every live tracking link (defaults: business phone/email)
   ownerAlertPhone: env.OWNER_ALERT_PHONE || '',
   ownerAlertEmail: env.OWNER_ALERT_EMAIL || '',
+  // WhatsApp Cloud API directly from Meta (recommended: no reseller fee). Needs approved templates:
+  //  live link (utility, 4 body variables: booking ID, cab, pickup time, link) and OTP (authentication, copy-code button).
+  whatsappMeta: {
+    token: env.WHATSAPP_TOKEN || '',
+    phoneId: env.WHATSAPP_PHONE_ID || '',
+    apiVersion: env.WHATSAPP_API_VERSION || 'v21.0',
+    graphUrl: (env.WHATSAPP_GRAPH_URL || 'https://graph.facebook.com').replace(/\/$/, ''),
+    lang: env.WHATSAPP_TEMPLATE_LANG || 'en',
+    templates: { live: env.WHATSAPP_TEMPLATE_LIVE || 'live_tracking_link', otp: env.WHATSAPP_TEMPLATE_OTP || 'booking_otp' },
+  },
   whatsappApi: { // Generic WhatsApp Business API gateway (Meta Cloud API / Gupshup / Interakt / AiSensy …). {phone} and {message} are replaced.
     url: env.WHATSAPP_API_URL || '',
     method: env.WHATSAPP_API_METHOD || 'POST',

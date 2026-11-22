@@ -1,10 +1,13 @@
-const { sms, smtp, business } = require('./config');
+const { sms, smtp, business, whatsappApi, whatsappMeta } = require('./config');
 
 let transporter = null;
 if (smtp.host) {
   const nodemailer = require('nodemailer');
   transporter = nodemailer.createTransport({ host: smtp.host, port: smtp.port, secure: smtp.port === 465, auth: smtp.user ? { user: smtp.user, pass: smtp.pass } : undefined });
 }
+
+const metaOn = () => !!(whatsappMeta.token && whatsappMeta.phoneId);
+const waOn = () => metaOn() || !!whatsappApi.url;
 
 async function sendSms(phone, message) {
   if (!sms.url) { console.log(`[SMS:console] +91${phone}: ${message}`); return { channel: 'sms', delivered: false, mode: 'console' }; }
@@ -23,22 +26,50 @@ async function sendEmail(to, subject, text) {
   catch (e) { console.error('Email failed', e.message); return { channel: 'email', delivered: false, mode: 'smtp' }; }
 }
 
+// WhatsApp Cloud API, directly from Meta (no reseller fee). Business-started messages must use a template that Meta
+// has approved; `tpl` = { name, params: [..body variables..], otp: code for authentication templates }.
+async function sendMetaTemplate(phone, tpl) {
+  const components = [{ type: 'body', parameters: tpl.params.map((t) => ({ type: 'text', text: String(t).slice(0, 1000) })) }];
+  if (tpl.otp) components.push({ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: String(tpl.otp) }] }); // copy-code button
+  const res = await fetch(`${whatsappMeta.graphUrl}/${whatsappMeta.apiVersion}/${whatsappMeta.phoneId}/messages`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${whatsappMeta.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messaging_product: 'whatsapp', to: '91' + phone, type: 'template', template: { name: tpl.name, language: { code: whatsappMeta.lang }, components } }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) console.error('WhatsApp (Meta) failed', res.status, (await res.text().catch(() => '')).slice(0, 300));
+  return res.ok;
+}
+
+async function sendWhatsApp(phone, message, tpl = null) {
+  try {
+    if (metaOn() && tpl) return { channel: 'whatsapp', delivered: await sendMetaTemplate(phone, tpl), mode: 'meta' };
+    if (whatsappApi.url) {
+      const fill = (s) => s.replace('{phone}', encodeURIComponent('91' + phone)).replace('{message}', encodeURIComponent(message));
+      const res = await fetch(fill(whatsappApi.url), whatsappApi.method === 'GET' ? { headers: whatsappApi.headers }
+        : { method: 'POST', headers: { 'Content-Type': 'application/json', ...whatsappApi.headers }, body: JSON.stringify({ phone: '91' + phone, message }) });
+      return { channel: 'whatsapp', delivered: res.ok, mode: 'gateway' };
+    }
+  } catch (e) { console.error('WhatsApp failed', e.message); return { channel: 'whatsapp', delivered: false, mode: metaOn() ? 'meta' : 'gateway' }; }
+  console.log(`[WHATSAPP:console] +91${phone}: ${message}`);
+  return { channel: 'whatsapp', delivered: false, mode: 'console' };
+}
+
+// WhatsApp first; SMS only if WhatsApp is not set up or the WhatsApp message failed (saves SMS cost).
+async function sendToPhone(phone, message, tpl) {
+  if (!waOn()) return [await sendSms(phone, message), await sendWhatsApp(phone, message, tpl)]; // dev: log both
+  const wa = await sendWhatsApp(phone, message, tpl);
+  if (wa.delivered) return [wa];
+  return [wa, await sendSms(phone, message)];
+}
+
 async function sendOtp(phone, email, code, purpose) {
   const msg = `${code} is your ${business.name} OTP to ${purpose}. Valid for 5 minutes. Do not share it with anyone.`;
-  return Promise.all([sendSms(phone, msg), sendEmail(email, `${business.name} OTP`, msg)]);
+  const [phoneRes, mailRes] = await Promise.all([
+    sendToPhone(phone, msg, { name: whatsappMeta.templates.otp, params: [code], otp: code }),
+    sendEmail(email, `${business.name} OTP`, msg),
+  ]);
+  return [...phoneRes, mailRes];
 }
 
-// WhatsApp via a Business API provider. Without one configured, the message is logged (the dashboards also
-// offer a "Share on WhatsApp" button that opens WhatsApp with the message ready to send).
-async function sendWhatsApp(phone, message) {
-  const wa = require('./config').whatsappApi;
-  if (!wa.url) { console.log(`[WHATSAPP:console] +91${phone}: ${message}`); return { channel: 'whatsapp', delivered: false, mode: 'console' }; }
-  const fill = (s) => s.replace('{phone}', encodeURIComponent('91' + phone)).replace('{message}', encodeURIComponent(message));
-  try {
-    const res = await fetch(fill(wa.url), wa.method === 'GET' ? { headers: wa.headers }
-      : { method: 'POST', headers: { 'Content-Type': 'application/json', ...wa.headers }, body: JSON.stringify({ phone: '91' + phone, message }) });
-    return { channel: 'whatsapp', delivered: res.ok, mode: 'gateway' };
-  } catch (e) { console.error('WhatsApp failed', e.message); return { channel: 'whatsapp', delivered: false, mode: 'gateway' }; }
-}
-
-module.exports = { sendSms, sendEmail, sendOtp, sendWhatsApp };
+module.exports = { sendSms, sendEmail, sendOtp, sendWhatsApp, sendToPhone, whatsappMode: () => (metaOn() ? 'meta' : whatsappApi.url ? 'gateway' : 'off') };
