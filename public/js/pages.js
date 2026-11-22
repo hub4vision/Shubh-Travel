@@ -40,7 +40,7 @@ async function openGallery(routeKey) {
   const show = (n) => {
     i = (n + ph.length) % ph.length; const p = ph[i];
     dlg.querySelector('.gal-main img').src = '/img/routes/' + p.file; dlg.querySelector('.gal-main img').alt = p.caption;
-    dlg.querySelector('.gal-cap').innerHTML = `<b>${esc(p.caption)}</b> <span class="small muted">· ${i + 1}/${ph.length} · Photo: <a href="${esc(p.source)}" target="_blank" rel="noopener">${esc(p.author)}</a>, ${p.licenseUrl ? `<a href="${esc(p.licenseUrl)}" target="_blank" rel="noopener">${esc(p.license)}</a>` : esc(p.license)} via Wikimedia Commons</span>`;
+    dlg.querySelector('.gal-cap').innerHTML = `<b>${esc(p.caption)}</b> <span class="small muted">· ${i + 1}/${ph.length} · Shubh-Travel · <a class="credit-link" href="#/credits" data-galclose>ⓘ Photo credit</a></span>`;
     dlg.querySelectorAll('[data-gi]').forEach((b) => b.classList.toggle('on', +b.dataset.gi === i));
   };
   const close = () => { dlg.remove(); document.removeEventListener('keydown', key); };
@@ -75,7 +75,7 @@ export function inclBox(rc) {
 // Real photos of the Maruti Suzuki Dzire (free-licence, Wikimedia Commons) – credits in public/img/car/credits.json
 let carCreditsP = null;
 export const carCredits = () => (carCreditsP ||= fetch('/img/car/credits.json', { cache: 'no-store' }).then((r) => r.json()).catch(() => []));
-const creditHtml = (c) => c ? `<b>${esc(c.caption)}</b> · Photo: <a href="${esc(c.source)}" target="_blank" rel="noopener">${esc(c.author)}</a>, ${c.licenseUrl ? `<a href="${esc(c.licenseUrl)}" target="_blank" rel="noopener">${esc(c.license)}</a>` : esc(c.license)} · Wikimedia Commons${c.edited ? ` · edited: ${esc(c.edited)}` : ''}` : '';
+const creditHtml = (c) => c ? `<b>${esc(c.caption)}</b> · Shubh-Travel · <a class="credit-link" href="#/credits">ⓘ Photo credit</a>` : '';
 function fillCarCredits() {
   carCredits().then((cs) => document.querySelectorAll('[data-carcredit]').forEach((el) => { el.innerHTML = creditHtml(cs[+el.dataset.carcredit]); }));
 }
@@ -500,4 +500,16 @@ export async function renderInvoice(main, id) {
     fitAll(m, lay);
   }
   $('#printBtn').onclick = () => window.print();
+}
+
+// ---------- Photo credits (required by the CC BY / CC BY-SA licences of the photos) ----------
+export async function renderCredits(main) {
+  main.innerHTML = '<div class="wrap"><h1 class="sec-title">Photo credits</h1><p class="sec-sub">Photos on this website are used under free Creative Commons licences. We thank the photographers.</p><div id="crd"><span class="spinner"></span></div></div>';
+  const [car, routes] = await Promise.all([carCredits(), routePhotos()]);
+  const row = (x, dir) => `<tr><td><img src="/img/${dir}/${esc(x.file)}" alt="" loading="lazy" class="cr-thumb"></td><td><b>${esc(x.caption)}</b>${x.edited ? `<br><span class="small muted">Edited by Shubh-Travel: ${esc(x.edited)}</span>` : ''}</td>
+    <td><a href="${esc(x.source)}" target="_blank" rel="noopener">${esc(x.author)}</a></td><td>${x.licenseUrl ? `<a href="${esc(x.licenseUrl)}" target="_blank" rel="noopener">${esc(x.license)}</a>` : esc(x.license)}</td></tr>`;
+  const table = (rows) => `<div class="card tbl-wrap" style="padding:0"><table class="tbl"><thead><tr><th></th><th>Photo</th><th>Photographer (source)</th><th>Licence</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  $('#crd').innerHTML = `<h2 class="mb">Our car</h2>${table(car.map((x) => row(x, 'car')).join(''))}
+    <h2 class="mt2 mb">Destinations</h2>${table(Object.values(routes).flat().map((x) => row(x, 'routes')).join(''))}
+    <p class="small muted mt">All photos via Wikimedia Commons. Edited photos are shared under the same licence as the original.</p>`;
 }

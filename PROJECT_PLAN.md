@@ -62,6 +62,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 23 Nov 2026 | Photo captions say Shubh-Travel; photographer credits moved to a Photo credits page (#/credits, linked from captions and footer) as the CC licences allow |
 | 23 Nov 2026 | New Log in / Create account page (split layout, benefits panel, car photo) and My Bookings (welcome band, quick trip buttons, stats, booking cards with Pay now/Track/Invoice, empty state); smaller footer; tab rows without scroll arrows |
 | 23 Nov 2026 | Booking: WTi-style car result card (photo, SEDAN badge, feature chips, price, Book now) + trust strip; menu "Book a Car" |
 | 23 Nov 2026 | All pages (incl. owner dashboard) use the same centred 1160 px column as the header |
