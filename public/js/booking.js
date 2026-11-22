@@ -181,8 +181,8 @@ function stepPax(el) {
   el.innerHTML = `<div class="card"><h3 class="mb">Passenger details</h3>
     ${bk.passengers.map((p, i) => `<div class="pax"><div class="pax-head">Passenger ${i + 1}${i === 0 ? ' <span class="badge">Lead</span>' : ''}</div>
       <div class="grid g3">
-        <label class="f">Full name <span class="req">*</span><input data-p="${i}" data-k="name" value="${esc(p.name)}" autocomplete="${i === 0 ? 'name' : 'off'}"></label>
-        <label class="f">Age <span class="req">*</span><input data-p="${i}" data-k="age" type="number" inputmode="numeric" min="0" max="120" value="${esc(p.age)}"></label>
+        <label class="f"><span>Full name <span class="req">*</span></span><input data-p="${i}" data-k="name" value="${esc(p.name)}" autocomplete="${i === 0 ? 'name' : 'off'}"></label>
+        <label class="f"><span>Age <span class="req">*</span></span><input data-p="${i}" data-k="age" type="number" inputmode="numeric" min="0" max="120" value="${esc(p.age)}"></label>
         <label class="f">Gender<select data-p="${i}" data-k="gender"><option value="">Select</option><option value="M" ${p.gender === 'M' ? 'selected' : ''}>Male</option><option value="F" ${p.gender === 'F' ? 'selected' : ''}>Female</option><option value="O" ${p.gender === 'O' ? 'selected' : ''}>Other</option></select></label>
       </div></div>`).join('')}
     <p class="small muted">Need more seats? A Dzire carries up to ${state.config.rateCard.seats} passengers. <a href="#/book" id="backTrip">Change count</a></p>
@@ -213,11 +213,11 @@ function stepContact(el) {
   const types = state.config.idTypes;
   el.innerHTML = `<div class="card"><h3>Contact & identity</h3><p class="small muted mb">Mobile, email and one government photo ID are required for every booking (passenger safety rule).</p>
     <div class="grid g2">
-      <label class="f">Booking person's name <span class="req">*</span><input id="cn" value="${esc(c.name)}" autocomplete="name"></label>
-      <label class="f">Mobile number <span class="req">*</span><input id="cp" type="tel" inputmode="numeric" maxlength="14" placeholder="10-digit mobile" value="${esc(c.phone)}" autocomplete="tel-national"><span class="hint">OTP will be sent here</span></label>
-      <label class="f">Email <span class="req">*</span><input id="ce" type="email" value="${esc(c.email)}" autocomplete="email"><span class="hint">Invoice & OTP will be emailed</span></label>
-      <label class="f">ID card type <span class="req">*</span><select id="it">${Object.entries(types).map(([k, v]) => `<option value="${k}" ${c.idType === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
-      <label class="f">ID card number <span class="req">*</span><input id="in" value="${esc(c.idNumber)}" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="hint" id="ih">${esc(types[c.idType].hint)}</span></label>
+      <label class="f"><span>Booking person's name <span class="req">*</span></span><input id="cn" value="${esc(c.name)}" autocomplete="name"></label>
+      <label class="f"><span>Mobile number <span class="req">*</span></span><input id="cp" type="tel" inputmode="numeric" maxlength="14" placeholder="10-digit mobile" value="${esc(c.phone)}" autocomplete="tel-national"><span class="hint">OTP will be sent here</span></label>
+      <label class="f"><span>Email <span class="req">*</span></span><input id="ce" type="email" value="${esc(c.email)}" autocomplete="email"><span class="hint">Invoice & OTP will be emailed</span></label>
+      <label class="f"><span>ID card type <span class="req">*</span></span><select id="it">${Object.entries(types).map(([k, v]) => `<option value="${k}" ${c.idType === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
+      <label class="f"><span>ID card number <span class="req">*</span></span><input id="in" value="${esc(c.idNumber)}" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="hint" id="ih">${esc(types[c.idType].hint)}</span></label>
       <label class="f">Upload ID (optional)<input id="idf" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"><span class="hint">JPG/PNG/PDF up to 2.5 MB – speeds up verification</span></label>
     </div>
     <label class="f mt">Notes for driver (optional)<textarea id="nt" maxlength="500" placeholder="Flight no., landmark, child seat request…">${esc(bk.notes)}</textarea></label>
