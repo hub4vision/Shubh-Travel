@@ -90,7 +90,7 @@ input.invalid,select.invalid{border-color:var(--err)}
 .feature h3{margin:6px 0 4px}.feature p{color:var(--mut);font-size:.92rem}
 .steps-how{counter-reset:s;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
 .steps-how li{list-style:none;background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:16px;position:relative}
-.steps-how li::before{counter-increment:s;content:counter(s);display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--p);color:#fff;font-weight:700;margin-bottom:6px}
+.steps-how li::before{counter-increment:s;content:counter(s);display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--p);color:#fff;font-weight:700;margin:0 10px 6px 0;vertical-align:middle}
 
 /* place autocomplete */
 .ac{position:relative}
