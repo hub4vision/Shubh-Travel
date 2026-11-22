@@ -75,7 +75,7 @@ export function inclBox(rc) {
 // Real photos of the Maruti Suzuki Dzire (free-licence, Wikimedia Commons) – credits in public/img/car/credits.json
 let carCreditsP = null;
 export const carCredits = () => (carCreditsP ||= fetch('/img/car/credits.json').then((r) => r.json()).catch(() => []));
-const creditHtml = (c) => c ? `<b>${esc(c.caption)}</b> · Photo: <a href="${esc(c.source)}" target="_blank" rel="noopener">${esc(c.author)}</a>, ${c.licenseUrl ? `<a href="${esc(c.licenseUrl)}" target="_blank" rel="noopener">${esc(c.license)}</a>` : esc(c.license)} · Wikimedia Commons` : '';
+const creditHtml = (c) => c ? `<b>${esc(c.caption)}</b> · Photo: <a href="${esc(c.source)}" target="_blank" rel="noopener">${esc(c.author)}</a>, ${c.licenseUrl ? `<a href="${esc(c.licenseUrl)}" target="_blank" rel="noopener">${esc(c.license)}</a>` : esc(c.license)} · Wikimedia Commons${c.edited ? ` · edited: ${esc(c.edited)}` : ''}` : '';
 function fillCarCredits() {
   carCredits().then((cs) => document.querySelectorAll('[data-carcredit]').forEach((el) => { el.innerHTML = creditHtml(cs[+el.dataset.carcredit]); }));
 }

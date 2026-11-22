@@ -62,6 +62,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 23 Nov 2026 | Shubh-Travel yellow number plate added to the two 2026 Dzire photos (marked as edited in the credits) |
 | 23 Nov 2026 | Car photos: 2026 Dzire (Arctic White) is the main photo; new-model gallery; previous-model photos removed except the yellow-plate taxi |
 | 23 Nov 2026 | Chose Hostinger (domain + VPS); server setup/update scripts and HOSTING.md guide prepared |
 | 23 Nov 2026 | Airport tab with fixed fares; voice chat + call; home form tabs; saved ID + no second OTP for logged-in customers; mobile layout fixes; login/404 pages; site-wide review (no script errors on 14 routes) |
