@@ -90,12 +90,12 @@ function authBooking(req) {
   return b;
 }
 
-// Admin sessions (in memory; restart = re-login)
-const sessions = new Map();
+// Admin sessions: signed "<expiry>.<hmac>" tokens, so they survive restarts (e.g. free-tier
+// spin-down). The password is part of the signature: changing ADMIN_PASSWORD logs everyone out.
+const signAdmin = (exp) => sec.hmac(`admin:${exp}:${cfg.adminPassword}`);
 function isAdmin(req) {
-  const t = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
-  const s = t && sessions.get(t);
-  return !!(s && s > Date.now());
+  const [exp, sig] = (req.get('authorization') || '').replace(/^Bearer\s+/i, '').split('.');
+  return !!(exp && sig && Number(exp) > Date.now() && sec.safeEqual(sig, signAdmin(exp)));
 }
 const requireAdmin = (req, res, next) => (isAdmin(req) ? next() : next(new HttpError(401, 'Admin login required')));
 
@@ -402,9 +402,8 @@ app.all('/gps/osmand', (req, res) => {
 app.post('/api/admin/login', (req, res) => {
   rateLimit('admin:' + req.ip, 10, 600000);
   if (!sec.safeEqual(req.body.password || '', cfg.adminPassword)) throw new HttpError(401, 'Wrong password');
-  const t = sec.token();
-  sessions.set(t, Date.now() + 12 * 3600000);
-  res.json({ token: t });
+  const exp = Date.now() + 12 * 3600000;
+  res.json({ token: `${exp}.${signAdmin(exp)}` });
 });
 
 app.get('/api/admin/stats', requireAdmin, (req, res) => {
