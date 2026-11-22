@@ -378,18 +378,30 @@ app.post('/api/quote', wrap(async (req, res) => {
   res.json({ from: trip.from, to: trip.to, pickupAt: trip.pickupAt, route, fare });
 }));
 
+// UPI QR for one of our accounts.
+//  • Normal UPI ID: our own QR with the amount and a note pre-filled (only pa, pn, am, cu, tn – the widely accepted set).
+//  • Merchant QR (e.g. Paytm): UPI apps reject self-made QRs for merchant IDs ("QR not supported"), so we show the
+//    merchant's original static QR unchanged and the customer types the amount (fixedAmount: false).
+async function upiQr(key, amount, note) {
+  const accounts = cfg.business.upiAccounts;
+  const acc = accounts.find((a) => a.key === key) || accounts[0];
+  let upiLink, fixedAmount = true;
+  if (acc.staticQr) { upiLink = acc.staticQr; fixedAmount = false; }
+  else {
+    const u = new URLSearchParams({ pa: acc.upiId, pn: cfg.business.upiName, am: amount.toFixed(2), cu: 'INR', tn: String(note).slice(0, 50) });
+    upiLink = 'upi://pay?' + u.toString().replace(/\+/g, '%20').replace(/%40/g, '@');
+  }
+  return { amount, fixedAmount, account: acc.key, accounts: accounts.map(({ key: k, label, upiId }) => ({ key: k, label, upiId })), upiId: acc.upiId, payee: cfg.business.upiName,
+    upiLink, qr: await QRCode.toDataURL(upiLink, { margin: 1, width: 280, errorCorrectionLevel: 'M' }) };
+}
+
 // Quick UPI payment (any amount, e.g. ₹1 test, balance or tip) into one of our UPI accounts. Only builds a QR/link.
 app.get('/api/upi-qr', wrap(async (req, res) => {
   rateLimit('upiqr:' + req.ip, 60, 60000);
   const amount = Math.round(Number(req.query.amount) * 100) / 100;
   if (!(amount >= 1 && amount <= 100000)) throw bad('Enter an amount between ₹1 and ₹1,00,000');
-  const accounts = cfg.business.upiAccounts;
-  const acc = accounts.find((a) => a.key === req.query.to) || accounts[0];
   const note = String(req.query.note || 'Shubh-Travel payment').replace(/[^\w .,/-]/g, '').slice(0, 50) || 'Shubh-Travel payment';
-  const u = new URLSearchParams({ pa: acc.upiId, pn: cfg.business.upiName, am: amount.toFixed(2), cu: 'INR', tn: note });
-  const upiLink = 'upi://pay?' + u.toString().replace(/\+/g, '%20').replace(/%40/g, '@');
-  res.json({ amount, account: acc.key, accounts: accounts.map(({ key, label, upiId }) => ({ key, label, upiId })), upiId: acc.upiId, payee: cfg.business.upiName,
-    upiLink, qr: await QRCode.toDataURL(upiLink, { margin: 1, width: 280 }) });
+  res.json(await upiQr(req.query.to, amount, note));
 }));
 
 app.post('/api/validate-id', (req, res) => {
@@ -603,12 +615,8 @@ app.get('/api/bookings/:id/payment', wrap(async (req, res) => {
   if (extra && b.extra_status !== 'due') throw bad('No extra charges are due for this booking');
   const amount = extra ? b.extra_total : b.total;
   // The customer can choose which of our UPI accounts to pay into (?to=<key>); the first one is the default
-  const accounts = cfg.business.upiAccounts;
-  const acc = accounts.find((a) => a.key === req.query.to) || accounts[0];
-  const u = new URLSearchParams({ pa: acc.upiId, pn: cfg.business.upiName, am: amount.toFixed(2), cu: 'INR', tn: `Shubh-Travel ${extra ? 'extra charges' : 'booking'} ${b.id}`, tr: extra ? `${b.id}X` : b.id });
-  const upiLink = 'upi://pay?' + u.toString().replace(/\+/g, '%20').replace(/%40/g, '@');
-  res.json({ amount, account: acc.key, accounts: accounts.map(({ key, label, upiId }) => ({ key, label, upiId })), upiId: acc.upiId, payee: cfg.business.upiName,
-    upiLink, qr: await QRCode.toDataURL(upiLink, { margin: 1, width: 280 }), status: extra ? b.extra_status : b.payment_status });
+  const q = await upiQr(req.query.to, amount, `Shubh-Travel ${extra ? 'extra' : 'booking'} ${b.id}`);
+  res.json({ ...q, status: extra ? b.extra_status : b.payment_status });
 }));
 
 app.post('/api/bookings/:id/payment', (req, res) => {

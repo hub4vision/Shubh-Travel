@@ -57,7 +57,9 @@ module.exports = {
     // UPI accounts customers can pay into (first = shown first). The customer can switch on the payment screen.
     upiAccounts: [
       { key: 'shubh', upiId: env.UPI_ID || 'shubhcollection@axi', label: 'shubhcollection' },
-      { key: 'paytm', upiId: env.UPI_ID_2 || 'paytmqr2810050501011lfpysgv0wte@paytm', label: 'Paytm' },
+      // Paytm merchant QR: UPI apps reject self-made QRs for merchant IDs, so we show the owner's original QR exactly
+      // (static – the customer types the amount).
+      { key: 'paytm', upiId: env.UPI_ID_2 || 'paytmqr2810050501011lfpysgv0wte@paytm', label: 'Paytm', staticQr: env.UPI_STATIC_QR_2 || 'upi://pay?pa=paytmqr2810050501011lfpysgv0wte@paytm&pn=Paytm%20Merchant&paytmqr=2810050501011LFPYSGV0WTE' },
     ].filter((a) => a.upiId),
     serviceArea: 'Delhi NCR',
   },
