@@ -62,6 +62,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 23 Nov 2026 | Owner link removed from the public menu; owner panel only by its own address (#/admin, bookmark it) |
 | 23 Nov 2026 | Our Car gallery: only the new white Dzire (front, rear, side – all with Shubh-Travel plates – and dashboard); grey and old-model photos removed |
 | 23 Nov 2026 | Shubh-Travel yellow number plate added to the two 2026 Dzire photos (marked as edited in the credits) |
 | 23 Nov 2026 | Car photos: 2026 Dzire (Arctic White) is the main photo; new-model gallery; previous-model photos removed except the yellow-plate taxi |
