@@ -28,4 +28,17 @@ async function sendOtp(phone, email, code, purpose) {
   return Promise.all([sendSms(phone, msg), sendEmail(email, `${business.name} OTP`, msg)]);
 }
 
-module.exports = { sendSms, sendEmail, sendOtp };
+// WhatsApp via a Business API provider. Without one configured, the message is logged (the dashboards also
+// offer a "Share on WhatsApp" button that opens WhatsApp with the message ready to send).
+async function sendWhatsApp(phone, message) {
+  const wa = require('./config').whatsappApi;
+  if (!wa.url) { console.log(`[WHATSAPP:console] +91${phone}: ${message}`); return { channel: 'whatsapp', delivered: false, mode: 'console' }; }
+  const fill = (s) => s.replace('{phone}', encodeURIComponent('91' + phone)).replace('{message}', encodeURIComponent(message));
+  try {
+    const res = await fetch(fill(wa.url), wa.method === 'GET' ? { headers: wa.headers }
+      : { method: 'POST', headers: { 'Content-Type': 'application/json', ...wa.headers }, body: JSON.stringify({ phone: '91' + phone, message }) });
+    return { channel: 'whatsapp', delivered: res.ok, mode: 'gateway' };
+  } catch (e) { console.error('WhatsApp failed', e.message); return { channel: 'whatsapp', delivered: false, mode: 'gateway' }; }
+}
+
+module.exports = { sendSms, sendEmail, sendOtp, sendWhatsApp };

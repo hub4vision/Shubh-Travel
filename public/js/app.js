@@ -1,6 +1,7 @@
 import { $, $$, api, state, esc, updateAcctLink } from './core.js';
 import { renderLogin, renderAccount } from './account.js';
 import { renderCompany } from './company.js';
+import { renderLive, stopLive } from './live.js';
 import { renderBook } from './booking.js';
 import { renderHome, renderFleet, renderFares, renderMy, renderBooking, renderInvoice, stopPolling } from './pages.js';
 import { renderAdmin, stopAdminTimers } from './admin.js';
@@ -8,7 +9,7 @@ import { renderAdmin, stopAdminTimers } from './admin.js';
 const main = $('#main');
 
 async function route() {
-  stopPolling(); stopAdminTimers();
+  stopPolling(); stopAdminTimers(); stopLive();
   const [path, qs] = (location.hash.slice(1) || '/').split('?');
   const params = new URLSearchParams(qs || '');
   const seg = path.split('/').filter(Boolean);
@@ -25,6 +26,7 @@ async function route() {
       case 'login': renderLogin(main, params); break;
       case 'account': await renderAccount(main); break;
       case 'company': await renderCompany(main, params); break;
+      case 'live': await renderLive(main, seg[1]); break;
       case 'booking': await renderBooking(main, seg[1]); break;
       case 'invoice': await renderInvoice(main, seg[1]); break;
       case 'admin': renderAdmin(main, params); break;

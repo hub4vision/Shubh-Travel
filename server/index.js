@@ -9,7 +9,7 @@ const { calculateFare, rentalExtras } = require('./fare');
 const geo = require('./geo');
 const V = require('./validate');
 const sec = require('./security');
-const { sendOtp } = require('./notify');
+const { sendOtp, sendSms, sendEmail, sendWhatsApp } = require('./notify');
 
 const app = express();
 app.disable('x-powered-by');
@@ -94,6 +94,7 @@ function serialize(b, { admin = false } = {}) {
       extras: b.extra_json ? { ...J(b.extra_json, {}), status: b.extra_status, invoiceNo: b.extra_invoice_no, invoiceAt: b.extra_invoice_at } : null,
     } : null,
     billing: b.billing || 'personal',
+    live: { path: `/#/live/${ensureShareToken(b)}`, ...liveWindow(b), sentAt: b.live_sent_at, leadMin: cfg.liveLeadMin },
     company: b.company_id ? (({ name, gstin }) => ({ name, gstin }))(db.prepare('SELECT name, gstin FROM companies WHERE id = ?').get(b.company_id) || {}) : null,
     events: db.prepare('SELECT at, type, message, actor FROM booking_events WHERE booking_id = ? ORDER BY id').all(b.id).map((e) => (admin ? e : { at: e.at, type: e.type, message: e.message })),
   };
@@ -639,6 +640,106 @@ app.get('/api/bookings/:id/track', (req, res) => {
   res.json({ ...base, vehicle: { number: v.number, model: v.model, color: v.color, driverName: v.driver_name, driverPhone: b.status === 'completed' ? null : v.driver_phone }, ...(b.status === 'completed' ? { last: null, live: false, trail: t.trail, trailKm: t.trailKm } : t), eta });
 });
 
+// ---------- Shareable live-tracking link (like a bus tracker) ----------
+// Every booking (ride) gets its own unguessable link. It works without login, so the customer can forward it to
+// family, and the company travel desk / owner can watch the cab. It shows the cab only from LIVE_LINK_LEAD_MIN
+// (20) minutes before pickup until the trip is completed or cancelled; outside that window it shows no location.
+function ensureShareToken(b) {
+  if (b.share_token) return b.share_token;
+  const t = sec.token(16); // 128-bit
+  db.prepare('UPDATE bookings SET share_token = ? WHERE id = ? AND share_token IS NULL').run(t, b.id);
+  return db.prepare('SELECT share_token FROM bookings WHERE id = ?').get(b.id).share_token;
+}
+const baseUrl = (req) => cfg.publicUrl || (req ? `${req.protocol}://${req.get('host')}` : `http://localhost:${cfg.port}`);
+const liveUrl = (b, req) => `${baseUrl(req)}/#/live/${ensureShareToken(b)}`;
+function liveWindow(b, now = Date.now()) {
+  const pickup = Date.parse(b.pickup_at);
+  const from = pickup - cfg.liveLeadMin * 60000;
+  const f = J(b.fare_json, {});
+  const tripMin = b.trip_type === 'rental' ? (f.packageHours || 12) * 60 : b.trip_type === 'roundtrip' ? (b.days || 1) * 24 * 60 : (b.duration_min || 60);
+  const hardEnd = Math.max(pickup, b.trip_started_at ? Date.parse(b.trip_started_at) : 0) + tripMin * 60000 + 12 * 3600000; // safety stop if never completed
+  let state;
+  if (b.status === 'cancelled') state = 'cancelled';
+  else if (b.status === 'completed' || b.trip_ended_at) state = 'ended';
+  else if (!['confirmed', 'assigned', 'on_trip'].includes(b.status)) state = 'unconfirmed';
+  else if (b.status !== 'on_trip' && now < from) state = 'scheduled';
+  else if (now > hardEnd) state = 'ended';
+  else state = 'active';
+  return { state, activeFrom: new Date(from).toISOString() };
+}
+const istTime = (iso) => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true, day: 'numeric', month: 'short' });
+
+// Send the link by SMS + WhatsApp (+ email) to the customer, the company travel desk (B2B) and the owner
+async function sendLiveLink(id, by, req) {
+  const b = getBooking(id);
+  const url = liveUrl(b, req);
+  const v = b.vehicle_id ? db.prepare('SELECT number, model, driver_name FROM vehicles WHERE id = ?').get(b.vehicle_id) : null;
+  const w = liveWindow(b);
+  const msg = `${cfg.business.name}: track your cab live for booking ${b.id}${v ? ` – ${v.model} ${v.number}${v.driver_name ? `, driver ${v.driver_name}` : ''}` : ''}. Pickup ${istTime(b.pickup_at)} from ${b.pickup_name}. ${url} (active from ${istTime(w.activeFrom)} until the trip ends)`;
+  const phones = new Map(); // phone → who
+  if (b.phone) phones.set(V.normPhone(b.phone), 'customer');
+  if (b.company_id) for (const m of db.prepare("SELECT phone_enc FROM company_members WHERE company_id = ? AND role = 'admin'").all(b.company_id)) { const p = decPII(m.phone_enc); if (p && !phones.has(p)) phones.set(p, 'company'); }
+  const ownerPhone = V.normPhone(cfg.ownerAlertPhone || cfg.business.phone);
+  if (V.validPhone(ownerPhone) && !phones.has(ownerPhone)) phones.set(ownerPhone, 'owner');
+  const emails = [...new Set([b.email, cfg.ownerAlertEmail || cfg.business.email].filter((e) => V.validEmail(e)))];
+  const results = await Promise.all([
+    ...[...phones.keys()].flatMap((p) => [sendSms(p, msg), sendWhatsApp(p, msg)]),
+    ...emails.map((e) => sendEmail(e, `${cfg.business.name} – live tracking for booking ${b.id}`, msg)),
+  ]);
+  db.prepare('UPDATE bookings SET live_sent_at = ? WHERE id = ?').run(nowIso(), b.id);
+  logEvent(b.id, 'live_link', `Live tracking link sent by SMS/WhatsApp to ${[...new Set(phones.values())].join(', ')}${emails.length ? ' and email' : ''}`, by || 'system');
+  return { url, recipients: phones.size + emails.length, results };
+}
+// Auto-send once: when the cab is assigned and pickup is within the lead window (or the trip has started)
+function maybeSendLive(id, by, req, started = false) {
+  const b = getBooking(id);
+  if (b.live_sent_at || !b.vehicle_id || !['confirmed', 'assigned', 'on_trip'].includes(b.status)) return;
+  if (!started && Date.parse(b.pickup_at) - cfg.liveLeadMin * 60000 > Date.now()) return;
+  sendLiveLink(id, by, req).catch((e) => console.error('Live link send failed', b.id, e.message));
+}
+function dispatchLiveLinks() {
+  const soon = new Date(Date.now() + cfg.liveLeadMin * 60000).toISOString();
+  const rows = db.prepare("SELECT id FROM bookings WHERE status IN ('assigned','on_trip') AND vehicle_id IS NOT NULL AND live_sent_at IS NULL AND pickup_at <= ? AND pickup_at >= ?")
+    .all(soon, new Date(Date.now() - 12 * 3600000).toISOString());
+  for (const r of rows) maybeSendLive(r.id, 'system');
+}
+
+// Public live view (no login; the token is the key). Shows no personal data of the customer.
+app.get('/api/live/:token', (req, res) => {
+  rateLimit('live:' + req.ip, 120, 60000);
+  const tok = String(req.params.token || '');
+  if (!/^[a-f0-9]{32}$/.test(tok)) throw new HttpError(404, 'This tracking link is not valid');
+  const row = db.prepare('SELECT * FROM bookings WHERE share_token = ?').get(tok);
+  if (!row) throw new HttpError(404, 'This tracking link is not valid');
+  const b = hydrate(row);
+  const w = liveWindow(b);
+  const f = J(b.fare_json, {});
+  const v = b.vehicle_id ? db.prepare('SELECT number, model, color, driver_name FROM vehicles WHERE id = ?').get(b.vehicle_id) : null;
+  const out = {
+    bookingId: b.id, state: w.state, activeFrom: w.activeFrom, status: b.status, statusLabel: STATUS_LABELS[b.status],
+    pickupAt: b.pickup_at, pickup: { name: b.pickup_name, lat: b.pickup_lat, lng: b.pickup_lng },
+    drop: { name: b.drop_name, lat: b.drop_lat, lng: b.drop_lng }, rental: b.trip_type === 'rental' ? f.packageLabel : null,
+    route: J(b.route_json, {}).geometry || [], business: { name: cfg.business.name, phone: cfg.business.phone },
+    vehicle: v ? { number: v.number, model: v.model, color: v.color, driverName: (v.driver_name || '').split(' ')[0] } : null,
+  };
+  if (w.state === 'active' && v) {
+    const since = b.trip_started_at ? Date.parse(b.trip_started_at) : Date.parse(w.activeFrom);
+    const t = trackData(b.vehicle_id, since);
+    out.last = t.last; out.live = t.live; out.trail = t.trail.map((p) => [p[0], p[1]]); out.trailKm = t.trailKm;
+    if (t.last) out.eta = b.status === 'on_trip' ? { to: 'drop', min: etaMin(t.last, out.drop) } : { to: 'pickup', min: etaMin(t.last, out.pickup) };
+  }
+  res.set('Cache-Control', 'no-store');
+  res.json(out);
+});
+
+// Office: send / resend the live link now
+app.post('/api/admin/bookings/:id/send-live', requireAdmin, wrap(async (req, res) => {
+  const b = getBooking(req.params.id);
+  if (['cancelled', 'completed'].includes(b.status)) throw bad('This trip is over – the live link is no longer active');
+  const r = await sendLiveLink(b.id, who(req), req);
+  res.json({ ok: true, url: r.url, recipients: r.recipients });
+}));
+
 // ---------- GPS ingestion ----------
 function savePing(v, p) {
   const lat = Number(p.lat), lng = Number(p.lng ?? p.lon);
@@ -922,9 +1023,11 @@ app.post('/api/admin/bookings/:id/status', requireAdmin, (req, res) => {
     if (busyTrip && !req.body.force) throw bad(`${v.number} is currently on trip ${busyTrip.id}. Complete that trip first.`);
     db.prepare("UPDATE bookings SET status='assigned', vehicle_id=? WHERE id=?").run(v.id, b.id);
     logEvent(b.id, 'assigned', `Cab ${v.number} assigned, driver ${v.driver_name || '-'} (${v.driver_phone || '-'})`, who(req));
+    maybeSendLive(b.id, who(req), req); // cab assigned inside the 20-minute window → send the live link now
   } else if (status === 'on_trip') {
     db.prepare("UPDATE bookings SET status='on_trip', trip_started_at=? WHERE id=?").run(nowIso(), b.id);
     logEvent(b.id, 'trip_start', 'Passenger picked up – trip started', who(req));
+    maybeSendLive(b.id, who(req), req, true); // trip started early → make sure the link went out
   } else if (status === 'completed') {
     const endedAt = nowIso();
     if (b.trip_type === 'rental') {
@@ -1050,6 +1153,9 @@ if (require.main === module) {
     console.error('Refusing to start in production with the default ADMIN_PASSWORD or SECRET_KEY.');
     process.exit(1);
   }
+  // Every minute: send live tracking links for rides whose pickup is within the next 20 minutes
+  setInterval(() => { try { dispatchLiveLinks(); } catch (e) { console.error('Live link dispatcher', e.message); } }, 60000).unref();
+  setTimeout(() => { try { dispatchLiveLinks(); } catch (e) { console.error(e.message); } }, 5000).unref();
   app.listen(cfg.port, () => {
     console.log(`Shubh-Travel running on http://localhost:${cfg.port}`);
     if (cfg.adminPassword === 'admin123') console.warn('WARNING: default admin password in use – set ADMIN_PASSWORD in .env');

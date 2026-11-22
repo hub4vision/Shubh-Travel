@@ -175,6 +175,19 @@ export async function renderBooking(main, id) {
           <li>🔴 <div><b>Drop</b><br>${esc(b.drop.name)}<br><span class="small muted">${b.rental ? 'Final drop point (rental)' : `${b.distanceKm} km · ~${mins(b.durationMin)} drive${b.tripType === 'roundtrip' ? ` · round trip, ${b.days} day(s)` : ''}`}</span></div></li></ul></div>
       </div>
       <aside>
+        ${b.live && !['cancelled'].includes(b.status) ? (() => {
+          const url = location.origin + b.live.path;
+          const text = `Track my ${state.config.business.name} cab live (booking ${b.id}, pickup ${fmtDT(b.pickupAt)}): ${url}`;
+          const st = { scheduled: `<span class="badge">Starts ${esc(fmtDT(b.live.activeFrom))}</span>`, active: '<span class="badge ok">● Active now</span>', ended: '<span class="badge">Ended</span>', unconfirmed: '<span class="badge warn">After confirmation</span>' }[b.live.state] || '';
+          return `<div class="card no-print"><div class="row between mb"><h3>Live tracking link</h3>${st}</div>
+            <p class="small muted">Share with family, your company or anyone picking you up. It shows the cab on a map from <b>${b.live.leadMin} minutes before pickup</b> until the trip ends, then stops working. No login needed.${b.live.sentAt ? ` Sent by SMS/WhatsApp on ${esc(fmtDT(b.live.sentAt))}.` : ` We also send it by SMS/WhatsApp ${b.live.leadMin} minutes before pickup.`}</p>
+            <input class="mt" readonly value="${esc(url)}" id="liveUrl" aria-label="Live tracking link">
+            <div class="row mt" style="gap:6px"><button class="btn btn-sm" id="liveCopy">Copy link</button>
+              <a class="btn btn-sm btn-acc" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Share on WhatsApp</a>
+              <a class="btn btn-sm btn-ghost" href="sms:?&body=${encodeURIComponent(text)}">Send SMS</a>
+              <a class="btn btn-sm btn-ghost" href="${esc(b.live.path)}">Open</a>
+              ${admin && !['ended', 'cancelled'].includes(b.live.state) ? '<button class="btn btn-sm btn-ghost" id="liveSend">Send to customer & owner now</button>' : ''}</div></div>`;
+        })() : ''}
         <div class="card"><h3 class="mb">Cab & driver</h3>${b.vehicle ? `<dl class="kv"><dt>Car</dt><dd>${esc(b.vehicle.model)} (${esc(b.vehicle.color || '')})</dd><dt>Number</dt><dd>${esc(b.vehicle.number)}</dd><dt>Driver</dt><dd>${esc(b.vehicle.driverName || '-')}</dd>${b.vehicle.driverPhone && b.status !== 'completed' ? `<dt>Driver mobile</dt><dd><a href="tel:+91${esc(b.vehicle.driverPhone)}">${esc(b.vehicle.driverPhone)}</a></dd>` : ''}</dl>` : '<p class="small muted">A Dzire & driver will be assigned after confirmation. You will see live location here.</p>'}</div>
         <div class="card"><h3 class="mb">Passengers (${b.passengers.length})</h3><ul class="itin">${b.passengers.map((p, i) => `<li>${i + 1}. ${esc(p.name)}<span class="km">${esc(p.age)} yrs${p.gender ? ' · ' + g[p.gender] : ''}</span></li>`).join('')}</ul>
           <p class="small mt">Booked by <b>${esc(b.customer.name)}</b> · ${esc(b.customer.phone)} · ${esc(b.customer.email)}<br>ID: ${esc(b.customer.idLabel)} ${esc(b.customer.idMasked)} ${b.customer.idVerified ? '<span class="badge ok">Verified</span>' : b.customer.idFormatValid ? '<span class="badge">Format OK</span>' : '<span class="badge warn">To be checked</span>'}</p></div>
@@ -185,6 +198,11 @@ export async function renderBooking(main, id) {
       </aside>
     </div></div>`;
   $('#payNow')?.addEventListener('click', () => payDialog(b, admin));
+  $('#liveCopy')?.addEventListener('click', () => { const i = $('#liveUrl'); i.select(); (navigator.clipboard?.writeText(i.value) || Promise.reject()).then(() => toast('Link copied'), () => { document.execCommand('copy'); toast('Link copied'); }); });
+  $('#liveSend')?.addEventListener('click', async () => {
+    try { const r = await api(`/api/admin/bookings/${b.id}/send-live`, { method: 'POST', admin: true, body: {} }); toast(`Live link sent to ${r.recipients} contact(s)`); renderBooking(main, id); }
+    catch (e) { toast(e.message, true); }
+  });
   $('#payExtra')?.addEventListener('click', () => payDialog(b, admin, true));
   $('#cancel')?.addEventListener('click', async () => {
     if (!confirm('Cancel this booking?' + (b.payment.status === 'paid' ? ' Refund will be processed as per policy.' : ''))) return;

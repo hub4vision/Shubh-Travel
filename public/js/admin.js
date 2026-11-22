@@ -99,6 +99,11 @@ async function tabBookings(el) {
         const ex = r.rental?.extras;
         toast(ex?.total ? `Completed – extra charges ${inr(ex.total)} ${ex.status === 'billed' ? 'billed to company' : 'due from customer'}` : 'Completed – no extra charges');
       }
+      else if (act === 'sendlive') {
+        const r = await api(`/api/admin/bookings/${id}/send-live`, { method: 'POST', admin: true, body: {} });
+        toast(`Live link sent by SMS/WhatsApp to ${r.recipients} contact(s)`);
+        navigator.clipboard?.writeText(r.url).catch(() => {});
+      }
       else if (act === 'extrapaid') {
         const method = prompt('Extra charges received by (UPI / Cash)?', 'UPI'); if (!method) return;
         const ref = prompt('UPI reference (optional)', '') || undefined;
@@ -131,6 +136,7 @@ function row(b) {
   if (['otp_pending', 'payment_pending'].includes(b.status)) acts.push(act('payoff', 'Mark paid (cash/call)'));
   if (['confirmed', 'assigned'].includes(b.status)) acts.push(`<select id="veh-${esc(b.id)}" style="min-height:36px;padding:6px;font-size:.85rem"><option value="">Select cab…</option>${vehiclesCache.filter((v) => v.active).map((v) => `<option ${b.vehicle?.number === v.number ? 'selected' : ''}>${esc(v.number)}</option>`).join('')}</select>`, act('assign', b.status === 'assigned' ? 'Reassign' : 'Assign'));
   if (b.status === 'assigned') acts.push(act('on_trip', '▶ Start trip', ''));
+  if (['assigned', 'on_trip'].includes(b.status)) acts.push(act('sendlive', b.live?.sentAt ? '📍 Resend live link' : '📍 Send live link'));
   if (b.status === 'on_trip') acts.push(act('completed', b.rental ? '■ End rental (km/hours)' : '■ Complete trip', 'btn-ok'));
   if (b.rental?.extras?.status === 'due') acts.push(act('extrapaid', `✓ Extras ${inr(b.rental.extras.total)} received`, 'btn-ok'));
   if (!b.customer.idVerified) acts.push(act('idok', 'Mark ID verified'));

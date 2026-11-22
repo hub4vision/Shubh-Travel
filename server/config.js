@@ -22,6 +22,18 @@ module.exports = {
   gpsDeviceKey: env.GPS_DEVICE_KEY || 'gps-demo-key',
   osrmUrl: env.OSRM_URL || 'https://router.project-osrm.org',
   nominatimUrl: env.NOMINATIM_URL || 'https://nominatim.openstreetmap.org',
+  // Public address used in links sent by SMS/WhatsApp (Render sets RENDER_EXTERNAL_URL automatically)
+  publicUrl: (env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || '').replace(/\/$/, ''),
+  // Live tracking share link: active from this many minutes before pickup until the trip ends
+  liveLeadMin: Number(env.LIVE_LINK_LEAD_MIN || 20),
+  // Owner's mobile/email that also receive every live tracking link (defaults: business phone/email)
+  ownerAlertPhone: env.OWNER_ALERT_PHONE || '',
+  ownerAlertEmail: env.OWNER_ALERT_EMAIL || '',
+  whatsappApi: { // Generic WhatsApp Business API gateway (Meta Cloud API / Gupshup / Interakt / AiSensy …). {phone} and {message} are replaced.
+    url: env.WHATSAPP_API_URL || '',
+    method: env.WHATSAPP_API_METHOD || 'POST',
+    headers: env.WHATSAPP_API_HEADERS ? JSON.parse(env.WHATSAPP_API_HEADERS) : {},
+  },
 
   business: {
     name: 'Shubh-Travel',
