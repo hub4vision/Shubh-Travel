@@ -24,7 +24,7 @@ module.exports = {
   nominatimUrl: env.NOMINATIM_URL || 'https://nominatim.openstreetmap.org',
 
   business: {
-    name: 'Shubh Travel',
+    name: 'Shubh-Travel',
     tagline: 'Safe, GPS-tracked Dzire cabs across Delhi NCR',
     phone: env.BUSINESS_PHONE || '+91-9999999999',
     whatsapp: env.BUSINESS_WHATSAPP || '919999999999',
@@ -32,7 +32,7 @@ module.exports = {
     address: env.BUSINESS_ADDRESS || 'New Delhi, Delhi NCR, India',
     gstin: env.BUSINESS_GSTIN || '07XXXXX0000X1ZX',
     upiId: env.UPI_ID || 'shubhtravel@upi',
-    upiName: env.UPI_NAME || 'Shubh Travel',
+    upiName: env.UPI_NAME || 'Shubh-Travel',
     serviceArea: 'Delhi NCR',
   },
 
@@ -46,7 +46,7 @@ module.exports = {
     port: Number(env.SMTP_PORT || 587),
     user: env.SMTP_USER || '',
     pass: env.SMTP_PASS || '',
-    from: env.SMTP_FROM || 'Shubh Travel <no-reply@shubhtravel.example>',
+    from: env.SMTP_FROM || 'Shubh-Travel <no-reply@shubhtravel.example>',
   },
 
   // Rate card. All amounts in INR. Edit here (or via env) to change pricing.

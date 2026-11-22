@@ -1,5 +1,6 @@
 // Simulates the Dzire's GPS device sending positions along a road route (OsmAnd/Traccar protocol).
-// Usage: node scripts/simulate-gps.js [BOOKING_ID] [--device dzire01] [--url http://localhost:3000] [--interval 2] [--speedup 6]
+// Usage: node scripts/simulate-gps.js [BOOKING_ID] [--device dzire01] [--url http://localhost:3000] [--interval 2] [--speedup 6] [--admin OFFICE_SESSION_TOKEN]
+// With --admin (an owner/staff session token) the booking is read from the server at --url (e.g. the live site) instead of the local database.
 const { getRoute, haversineKm } = require('../server/geo');
 
 const args = process.argv.slice(2);
@@ -13,7 +14,13 @@ const speedup = Number(opt('speedup', 6)); // each tick advances simulated time 
 (async () => {
   let from = { lat: 28.6315, lng: 77.2167, name: 'Connaught Place' };
   let to = { lat: 28.5708, lng: 77.3261, name: 'Noida Sector 18' };
-  if (bookingId) {
+  if (bookingId && opt('admin')) {
+    const r = await fetch(`${base}/api/bookings/${encodeURIComponent(bookingId.toUpperCase())}`, { headers: { Authorization: 'Bearer ' + opt('admin') } });
+    if (!r.ok) { console.error(`Could not load booking from ${base}: HTTP ${r.status}`); process.exit(1); }
+    const b = await r.json();
+    from = { lat: b.pickup.lat, lng: b.pickup.lng, name: b.pickup.name };
+    to = { lat: b.drop.lat, lng: b.drop.lng, name: b.drop.name };
+  } else if (bookingId) {
     const { db } = require('../server/db');
     const b = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId.toUpperCase());
     if (!b) { console.error('Booking not found'); process.exit(1); }

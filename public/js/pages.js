@@ -1,4 +1,4 @@
-import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, fmtD, fmtT, state, statusBadge, bookingToken, saveBookingToken } from './core.js';
+import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, fmtD, fmtT, state, statusBadge, custUser } from './core.js';
 import { prefillTrip } from './booking.js';
 
 const carSvg = `<svg viewBox="0 0 400 170" role="img" aria-label="Sedan illustration" style="width:100%;height:auto">
@@ -32,7 +32,7 @@ export function renderHome(main) {
     </form>
   </div></section>
   <section class="wrap">
-    <h2 class="sec-title">Why ride with Shubh Travel</h2><p class="sec-sub">Built for safety and transparency from the first tap to the final invoice.</p>
+    <h2 class="sec-title">Why ride with Shubh-Travel</h2><p class="sec-sub">Built for safety and transparency from the first tap to the final invoice.</p>
     <div class="features">
       <div class="feature"><div class="ic">🧮</div><h3>Auto fare calculation</h3><p>Real road distance & time between your source and destination, with night, airport and luggage rules shown line by line.</p></div>
       <div class="feature"><div class="ic">🛰️</div><h3>Live GPS tracking</h3><p>Every Dzire has GPS. Follow your cab on the map, see the planned route and the path driven.</p></div>
@@ -40,6 +40,8 @@ export function renderHome(main) {
       <div class="feature"><div class="ic">📲</div><h3>UPI payment</h3><p>Scan the QR or open your UPI app. Booking is confirmed once payment is verified.</p></div>
       <div class="feature"><div class="ic">🧾</div><h3>GST invoice</h3><p>Downloadable tax invoice for every trip – ideal for office reimbursements.</p></div>
       <div class="feature"><div class="ic">🧳</div><h3>Luggage & passenger record</h3><p>We record who travels and what bags are loaded, so nothing goes missing.</p></div>
+      <div class="feature"><div class="ic">📹</div><h3>Dashcam on board</h3><p>Every cab has a dashcam recording the road ahead and the cabin, for your safety and quick help if anything goes wrong.</p></div>
+      <div class="feature"><div class="ic">🎵</div><h3>Company-fitted music system</h3><p>Play your own music over Bluetooth or USB, or listen to FM radio, through the factory-fitted speakers.</p></div>
     </div>
     <h2 class="sec-title mt2">How booking works</h2>
     <ol class="steps-how mt">
@@ -78,6 +80,8 @@ export function renderFleet(main) {
         <div><b>AC</b><span>Climate control</span></div>
         <div><b>CNG / Petrol</b><span>Fuel</span></div>
         <div><b>GPS</b><span>Live tracking + route history</span></div>
+        <div><b>Dashcam</b><span>Front road + cabin recording</span></div>
+        <div><b>Music</b><span>Company-fitted · Bluetooth / USB / FM</span></div>
         <div><b>${inr(rc.perKm)}/km</b><span>City rate after ${rc.includedKm} km</span></div>
       </div>
       <a class="btn mt" href="#/book">Book this car</a></div></div>
@@ -113,22 +117,17 @@ export function renderFares(main) {
 }
 
 // ---------- My bookings ----------
-export function renderMy(main) {
-  const saved = Object.entries(store.get('bookings', {})).sort((a, b) => b[1].savedAt - a[1].savedAt);
-  main.innerHTML = `<div class="wrap"><h1 class="sec-title">My bookings</h1><p class="sec-sub">Track your cab, view itinerary and download invoices.</p>
-    <div class="grid g2">
-      <form class="card" id="lk"><h3 class="mb">Find a booking</h3>
-        <div class="grid"><label class="f">Booking ID<input id="lid" required placeholder="e.g. ST261122A1B2C3" autocapitalize="characters"></label>
-        <label class="f">Mobile number used for booking<input id="lph" type="tel" inputmode="numeric" required></label>
-        <button class="btn">Open booking</button></div><div class="alert err" id="lErr" hidden></div></form>
-      <div class="card"><h3 class="mb">On this device</h3>${saved.length ? `<ul class="itin">${saved.map(([id, v]) => `<li><a href="#/booking/${esc(id)}"><b>${esc(id)}</b></a><span class="km">${fmtD(v.savedAt)}</span></li>`).join('')}</ul>` : '<p class="muted small">Bookings you make on this device will appear here.</p>'}</div>
-    </div></div>`;
-  $('#lk').onsubmit = async (e) => {
-    e.preventDefault();
-    const btn = $('button', e.target); busy(btn, true);
-    try { const r = await api('/api/bookings/lookup', { method: 'POST', body: { id: $('#lid').value, phone: $('#lph').value } }); saveBookingToken(r.id, r.token); location.hash = `#/booking/${r.id}`; }
-    catch (er) { const el = $('#lErr'); el.textContent = er.message; el.hidden = false; busy(btn, false); }
-  };
+export async function renderMy(main) {
+  if (!custUser()) { location.hash = '#/login?next=/my'; return; }
+  main.innerHTML = `<div class="wrap"><h1 class="sec-title">My bookings</h1><p class="sec-sub">Track your cab, view the itinerary and download invoices. Only you can see these after logging in.</p>
+    <div class="card tbl-wrap" style="padding:0"><table class="tbl"><thead><tr><th>Booking</th><th>Pickup time</th><th>Route</th><th>Fare</th><th>Status</th></tr></thead><tbody id="mrows"><tr><td colspan="5"><span class="spinner"></span></td></tr></tbody></table></div>
+    <a class="btn mt" href="#/book">+ New booking</a></div>`;
+  try {
+    const rows = await api('/api/me/bookings');
+    $('#mrows').innerHTML = rows.length ? rows.map((b) => `<tr><td><a href="#/booking/${esc(b.id)}"><b>${esc(b.id)}</b></a>${b.invoiceNo ? `<br><a class="small" href="#/invoice/${esc(b.id)}">🧾 ${esc(b.invoiceNo)}</a>` : ''}</td>
+      <td class="small">${esc(fmtDT(b.pickupAt))}</td><td class="small">${esc(b.pickup)}<br>→ ${esc(b.drop)}</td><td>${inr(b.total)}</td><td>${statusBadge(b.status, b.statusLabel)}</td></tr>`).join('')
+      : '<tr><td colspan="5" class="muted">No bookings yet. Book your first Dzire ride!</td></tr>';
+  } catch (e) { if (e.status === 401) { location.hash = '#/login?next=/my'; return; } $('#mrows').innerHTML = `<tr><td colspan="5"><div class="alert err">${esc(e.message)}</div></td></tr>`; }
 }
 
 // ---------- Booking detail / itinerary / live tracking ----------
@@ -136,13 +135,15 @@ let pollTimer = null;
 export function stopPolling() { clearInterval(pollTimer); pollTimer = null; }
 
 export async function renderBooking(main, id) {
-  const token = bookingToken(id);
   const admin = !!store.get('adminToken');
-  if (!token && !admin) { location.hash = '#/my'; toast('Enter your booking ID and mobile to open it', true); return; }
+  if (!custUser() && !admin) { location.hash = `#/login?next=/booking/${encodeURIComponent(id)}`; toast('Please log in to see your booking', true); return; }
   main.innerHTML = '<div class="wrap"><span class="spinner"></span> Loading booking…</div>';
   let b;
-  try { b = await api(`/api/bookings/${id}`, { token, admin }); }
-  catch (e) { main.innerHTML = `<div class="wrap"><div class="alert err">${esc(e.message)}</div><a href="#/my">Back</a></div>`; return; }
+  try { b = await api(`/api/bookings/${id}`, { admin }); }
+  catch (e) {
+    if (e.status === 401 && !admin) { location.hash = `#/login?next=/booking/${encodeURIComponent(id)}`; return; }
+    main.innerHTML = `<div class="wrap"><div class="alert err">${esc(e.message)}</div><a href="#/my">Back to my bookings</a></div>`; return;
+  }
   const biz = state.config.business;
   const g = { M: 'Male', F: 'Female', O: 'Other' };
   const canCancel = !['on_trip', 'completed', 'cancelled'].includes(b.status);
@@ -170,10 +171,10 @@ export async function renderBooking(main, id) {
         ${canCancel ? '<button class="btn btn-ghost btn-block no-print" id="cancel">Cancel booking</button>' : ''}
       </aside>
     </div></div>`;
-  $('#payNow')?.addEventListener('click', () => payDialog(b, token));
+  $('#payNow')?.addEventListener('click', () => payDialog(b, admin));
   $('#cancel')?.addEventListener('click', async () => {
     if (!confirm('Cancel this booking?' + (b.payment.status === 'paid' ? ' Refund will be processed as per policy.' : ''))) return;
-    try { await api(`/api/bookings/${b.id}/cancel`, { method: 'POST', token, admin, body: {} }); toast('Booking cancelled'); renderBooking(main, id); }
+    try { await api(`/api/bookings/${b.id}/cancel`, { method: 'POST', admin, body: {} }); toast('Booking cancelled'); renderBooking(main, id); }
     catch (e) { toast(e.message, true); }
   });
 
@@ -188,7 +189,7 @@ export async function renderBooking(main, id) {
   const poll = async () => {
     if (!document.body.contains($('#tmap'))) return stopPolling();
     try {
-      const t = await api(`/api/bookings/${b.id}/track`, { token, admin });
+      const t = await api(`/api/bookings/${b.id}/track`, { admin });
       const info = $('#tinfo'), tag = $('#liveTag');
       if (!t.vehicle) { info.innerHTML = `<span class="muted">${esc(t.message)}</span>`; tag.textContent = ''; return; }
       if (t.trail?.length) {
@@ -210,18 +211,18 @@ export async function renderBooking(main, id) {
   if (['assigned', 'on_trip', 'confirmed', 'payment_review'].includes(b.status)) pollTimer = setInterval(poll, 5000);
 }
 
-async function payDialog(b, token) {
+async function payDialog(b, admin) {
   const d = document.createElement('dialog');
   d.innerHTML = `<div class="dlg-h"><b>Pay ${inr(b.total)}</b><button class="linkbtn" value="x">✕</button></div><div class="dlg-b center"><span class="spinner"></span></div>`;
   document.body.appendChild(d); d.showModal();
   d.querySelector('[value=x]').onclick = () => d.close();
   d.addEventListener('close', () => d.remove());
   try {
-    const p = await api(`/api/bookings/${b.id}/payment`, { token, admin: !token });
+    const p = await api(`/api/bookings/${b.id}/payment`, { admin });
     d.querySelector('.dlg-b').innerHTML = `<img class="qr" src="${p.qr}" alt="UPI QR"><a class="btn btn-acc" href="${esc(p.upiLink)}">Open UPI app</a><p class="small muted mt">UPI ID ${esc(p.upiId)}</p>
       <label class="f mt" style="text-align:left">UPI transaction ID / UTR<input id="dutr" maxlength="22"></label><div class="alert err" id="dErr" hidden></div><button class="btn btn-block mt" id="dok">Submit payment reference</button>`;
     d.querySelector('#dok').onclick = async () => {
-      try { await api(`/api/bookings/${b.id}/payment`, { method: 'POST', token, admin: !token, body: { ref: d.querySelector('#dutr').value } }); d.close(); toast('Submitted'); window.dispatchEvent(new HashChangeEvent('hashchange')); }
+      try { await api(`/api/bookings/${b.id}/payment`, { method: 'POST', admin, body: { ref: d.querySelector('#dutr').value } }); d.close(); toast('Submitted'); window.dispatchEvent(new HashChangeEvent('hashchange')); }
       catch (e) { const x = d.querySelector('#dErr'); x.textContent = e.message; x.hidden = false; }
     };
   } catch (e) { d.querySelector('.dlg-b').innerHTML = `<div class="alert err">${esc(e.message)}</div>`; }
@@ -229,11 +230,12 @@ async function payDialog(b, token) {
 
 // ---------- Invoice ----------
 export async function renderInvoice(main, id) {
-  const token = bookingToken(id);
+  const admin = !!store.get('adminToken');
+  if (!custUser() && !admin) { location.hash = `#/login?next=/invoice/${encodeURIComponent(id)}`; return; }
   main.innerHTML = '<div class="wrap"><span class="spinner"></span></div>';
   let v;
-  try { v = await api(`/api/bookings/${id}/invoice`, { token, admin: true }); }
-  catch (e) { main.innerHTML = `<div class="wrap"><div class="alert err">${esc(e.message)}</div><a href="#/booking/${esc(id)}">Back to booking</a></div>`; return; }
+  try { v = await api(`/api/bookings/${id}/invoice`, { admin }); }
+  catch (e) { if (e.status === 401 && !admin) { location.hash = `#/login?next=/invoice/${encodeURIComponent(id)}`; return; } main.innerHTML = `<div class="wrap"><div class="alert err">${esc(e.message)}</div><a href="#/booking/${esc(id)}">Back to booking</a></div>`; return; }
   const b = v.booking, f = b.fare, biz = v.business;
   main.innerHTML = `<div class="wrap">
     <div class="row between no-print mb"><a href="#/booking/${esc(id)}">← Back to booking</a><button class="btn btn-sm" id="printBtn">🖨️ Print / Save as PDF</button></div>

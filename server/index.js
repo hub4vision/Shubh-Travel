@@ -91,17 +91,55 @@ function serialize(b, { admin = false } = {}) {
   return out;
 }
 
+// ---------- personal data encryption ----------
+// Customer name, mobile, email, passenger list and notes are stored AES-256-GCM encrypted ("enc1:" prefix).
+// Lookups (my bookings, login) use keyed HMAC hashes, so the database never holds these values in clear text.
+const encPII = (v) => (v == null || v === '' ? v : 'enc1:' + sec.encrypt(String(v)));
+const decPII = (v) => { if (typeof v !== 'string' || !v.startsWith('enc1:')) return v; try { return sec.decrypt(v.slice(5)); } catch { return null; } };
+const phoneHash = (p) => sec.hmac('phone:' + V.normPhone(p));
+const emailHash = (e) => sec.hmac('email:' + String(e || '').trim().toLowerCase());
+const PII_COLS = ['customer_name', 'phone', 'email', 'passengers_json', 'notes'];
+const hydrate = (b) => b && { ...b, ...Object.fromEntries(PII_COLS.map((c) => [c, decPII(b[c])])) };
+
+// One-time migration: encrypt bookings saved before field encryption existed
+for (const r of db.prepare("SELECT * FROM bookings WHERE customer_name NOT LIKE 'enc1:%' OR phone_hash IS NULL").all()) {
+  const h = hydrate(r);
+  db.prepare('UPDATE bookings SET customer_name=?, phone=?, email=?, passengers_json=?, notes=?, phone_hash=?, email_hash=? WHERE id=?')
+    .run(encPII(h.customer_name), encPII(h.phone), encPII(h.email), encPII(h.passengers_json), encPII(h.notes), phoneHash(h.phone), emailHash(h.email), r.id);
+}
+
 function getBooking(id) {
   const b = db.prepare('SELECT * FROM bookings WHERE id = ?').get(String(id || '').toUpperCase());
   if (!b) throw new HttpError(404, 'Booking not found');
-  return b;
+  return hydrate(b);
 }
+// A booking is visible to the office, or to the logged-in customer who made it
+// (or whose verified mobile number it was booked under, e.g. a phone booking).
 function authBooking(req) {
   const b = getBooking(req.params.id);
-  const t = req.get('x-booking-token') || req.query.token || '';
-  if (!sec.safeEqual(t, b.access_token) && !isAdmin(req)) throw new HttpError(403, 'Not allowed');
+  if (isAdmin(req)) return b;
+  const c = customerOf(req);
+  if (!c) throw new HttpError(401, 'Please log in to view this booking');
+  if (b.customer_id !== c.id && b.phone_hash !== c.phone_hash) throw new HttpError(403, 'This booking belongs to another account');
   return b;
 }
+
+// ---------- customer accounts ----------
+const CUST_TTL = 30 * 864e5;
+const loadCustomer = (id) => db.prepare('SELECT * FROM customers WHERE id = ?').get(Number(id));
+const signCust = (exp, c) => sec.hmac(`cust:${exp}:${c.id}:${c.password_hash}`);
+const custToken = (c) => { const exp = Date.now() + CUST_TTL; return `${exp}.${c.id}.${signCust(exp, c)}`; };
+function customerOf(req) {
+  if (req.customer !== undefined) return req.customer;
+  req.customer = null;
+  const [exp, id, sig] = String(req.get('x-customer-token') || '').split('.');
+  if (!exp || !id || !sig || !(Number(exp) > Date.now())) return null;
+  const c = loadCustomer(id);
+  if (c && c.verified && sec.safeEqual(sig, signCust(exp, c))) req.customer = c;
+  return req.customer;
+}
+const publicCustomer = (c) => ({ id: c.id, name: decPII(c.name_enc), phone: decPII(c.phone_enc), email: decPII(c.email_enc) });
+const requireCustomer = (req, res, next) => (customerOf(req) ? next() : next(new HttpError(401, 'Please log in first')));
 
 // ---------- owner & staff accounts ----------
 // "owner" logs in with ADMIN_PASSWORD (env). Staff accounts are created by the owner and stored with scrypt hashes.
@@ -109,9 +147,20 @@ function authBooking(req) {
 const setting = (k) => db.prepare('SELECT value FROM settings WHERE key = ?').get(k)?.value ?? null;
 const setSetting = (k, v) => db.prepare('INSERT INTO settings(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, v == null ? null : String(v));
 
+// The owner password is kept only as a scrypt hash in the database. ADMIN_PASSWORD (env) seeds it the first
+// time, and setting a *different* ADMIN_PASSWORD on the server later resets it (account recovery).
+// After the owner changes the password in the dashboard, the env value is no longer accepted.
+(function bootstrapOwnerPassword() {
+  const envFp = sec.hmac('owner-env:' + cfg.adminPassword);
+  if (!setting('owner_pw_hash') || setting('owner_pw_env') !== envFp) {
+    setSetting('owner_pw_hash', sec.hashPassword(cfg.adminPassword));
+    setSetting('owner_pw_env', envFp);
+  }
+}());
+
 function loadAccount(uid) {
   if (uid === 'owner') {
-    return { uid, username: 'owner', name: 'Owner', role: 'owner', active: 1, keyMaterial: cfg.adminPassword,
+    return { uid, username: 'owner', name: 'Owner', role: 'owner', active: 1, keyMaterial: setting('owner_pw_hash'),
       totp: setting('owner_totp'), totpPending: setting('owner_totp_pending'), totpLast: Number(setting('owner_totp_last') || 0) };
   }
   const s = /^\d+$/.test(String(uid)) ? db.prepare('SELECT * FROM staff WHERE id = ?').get(Number(uid)) : null;
@@ -182,17 +231,31 @@ async function quote(trip, passengers) {
   return { route, fare };
 }
 
-async function issueOtp(b) {
+// OTPs for bookings (key = booking ID) and accounts (key = "cust:<id>:verify" / "cust:<id>:reset").
+// Only an HMAC of key+code is stored. 5 min validity, 5 attempts, 30 s cooldown, max 6 sends per key.
+async function issueOtp(b, purpose = `verify booking ${b.id}`) {
   const last = db.prepare('SELECT created_at FROM otps WHERE booking_id = ? ORDER BY id DESC LIMIT 1').get(b.id);
   if (last && Date.now() - last.created_at < 30000) throw new HttpError(429, 'Please wait 30 seconds before requesting a new OTP');
-  const count = db.prepare('SELECT COUNT(*) c FROM otps WHERE booking_id = ?').get(b.id).c;
-  if (count >= 6) throw new HttpError(429, 'OTP limit reached for this booking. Please call us to complete the booking.');
+  const count = db.prepare('SELECT COUNT(*) c FROM otps WHERE booking_id = ? AND created_at > ?').get(b.id, Date.now() - 864e5).c;
+  if (count >= 6) throw new HttpError(429, 'OTP limit reached. Please try again tomorrow or call us.');
   const code = sec.otpCode();
   db.prepare('UPDATE otps SET used = 1 WHERE booking_id = ?').run(b.id);
   db.prepare('INSERT INTO otps(booking_id, code_hash, expires_at, created_at) VALUES (?,?,?,?)').run(b.id, sec.hmac(b.id + code), Date.now() + 5 * 60000, Date.now());
-  const delivery = await sendOtp(b.phone, b.email, code, b.id);
+  const delivery = await sendOtp(b.phone, b.email, code, purpose);
   if (cfg.showOtp) console.log(`[OTP] ${b.id}: ${code}`);
   return { delivery, devOtp: cfg.showOtp ? code : undefined };
+}
+function checkOtp(key, codeIn) {
+  const o = db.prepare('SELECT * FROM otps WHERE booking_id = ? AND used = 0 ORDER BY id DESC LIMIT 1').get(key);
+  if (!o) throw bad('No active OTP. Please request a new one.');
+  if (Date.now() > o.expires_at) throw bad('OTP expired. Please request a new one.');
+  if (o.attempts >= 5) throw bad('Too many wrong attempts. Please request a new OTP.');
+  const code = String(codeIn || '').replace(/\D/g, '');
+  if (!sec.safeEqual(sec.hmac(key + code), o.code_hash)) {
+    db.prepare('UPDATE otps SET attempts = attempts + 1 WHERE id = ?').run(o.id);
+    throw bad(`Incorrect OTP. ${4 - o.attempts} attempt(s) left.`);
+  }
+  db.prepare('UPDATE otps SET used = 1 WHERE id = ?').run(o.id);
 }
 
 function financialYear(d = new Date()) {
@@ -220,7 +283,7 @@ app.get('/api/config', (req, res) => {
     business: cfg.business, idTypes: V.ID_TYPES, statusLabels: STATUS_LABELS, ncr: geo.NCR,
     car: {
       key: 'dzire', name: rc.name, seats: rc.seats, luggage: rc.luggage,
-      features: ['AC', 'GPS tracked', 'CNG + Petrol', '4 seats + driver', 'Boot ~378 L', 'Mobile charger', 'First-aid kit', 'Verified driver'],
+      features: ['AC', 'GPS tracked', 'Dashcam (front + cabin recording)', 'Company-fitted music system (Bluetooth / USB / FM)', 'CNG + Petrol', '4 seats + driver', 'Boot ~378 L', 'Mobile charger', 'First-aid kit', 'Verified driver'],
     },
     rateCard: rc,
     otpDevMode: cfg.showOtp,
@@ -255,10 +318,14 @@ app.post('/api/validate-id', (req, res) => {
 
 app.post('/api/bookings', wrap(async (req, res) => {
   const admin = isAdmin(req);
-  if (!admin) rateLimit('book:' + req.ip, 10, 3600000);
+  const cust = admin ? null : customerOf(req);
+  if (!admin && !cust) throw new HttpError(401, 'Please log in or create an account to book');
+  if (!admin) rateLimit('book:' + cust.id, 10, 3600000);
   const body = req.body || {};
   const trip = parseTrip(body);
-  const c = body.customer || {};
+  const c = { ...(body.customer || {}) };
+  // A logged-in customer always books with their own verified mobile and email
+  if (cust) { const p = publicCustomer(cust); c.phone = p.phone; c.email = p.email; c.name = c.name || p.name; }
   const name = String(c.name || '').trim();
   if (name.length < 2 || name.length > 80) throw bad('Enter the full name of the person booking');
   if (!V.validPhone(c.phone)) throw bad('Enter a valid 10-digit Indian mobile number');
@@ -301,26 +368,117 @@ app.post('/api/bookings', wrap(async (req, res) => {
 
   db.prepare(`INSERT INTO bookings (id, access_token, status, source, pickup_name, pickup_lat, pickup_lng, drop_name, drop_lat, drop_lng, airport,
     pickup_at, trip_type, days, car_type, distance_km, duration_min, route_source, route_json, fare_json, total,
-    customer_name, phone, email, id_type, id_number_enc, id_masked, id_format_valid, id_doc, passengers_json, luggage_json, notes)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+    customer_name, phone, email, id_type, id_number_enc, id_masked, id_format_valid, id_doc, passengers_json, luggage_json, notes,
+    customer_id, phone_hash, email_hash)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
     id, accessToken, 'otp_pending', admin && body.source === 'phone' ? 'phone' : 'web',
     trip.from.name, trip.from.lat, trip.from.lng, trip.to.name, trip.to.lat, trip.to.lng, trip.from.airport || trip.to.airport ? 1 : 0,
     trip.pickupAt.toISOString(), trip.tripType, trip.days, trip.car, fare.distanceKm, fare.durationMin, route.source,
     JSON.stringify({ geometry: route.geometry, steps: route.steps }), JSON.stringify(fare), fare.total,
-    name, V.normPhone(c.phone), String(c.email).trim().toLowerCase(), idType, sec.encrypt(idNorm), V.maskId(idType, idNorm),
-    idCheck.ok ? 1 : 0, docFile, JSON.stringify(passengers), JSON.stringify(trip.luggage), String(body.notes || '').slice(0, 500));
+    encPII(name), encPII(V.normPhone(c.phone)), encPII(String(c.email).trim().toLowerCase()), idType, sec.encrypt(idNorm), V.maskId(idType, idNorm),
+    idCheck.ok ? 1 : 0, docFile, encPII(JSON.stringify(passengers)), JSON.stringify(trip.luggage), encPII(String(body.notes || '').slice(0, 500)),
+    cust ? cust.id : null, phoneHash(c.phone), emailHash(c.email));
   logEvent(id, 'created', `Booking created (${admin && body.source === 'phone' ? 'phone booking by admin' : 'website'})`, who(req));
   if (!idCheck.ok) logEvent(id, 'id_warning', `ID format check: ${idCheck.error}`, who(req));
   const b = getBooking(id);
   const otp = await issueOtp(b);
-  res.status(201).json({ id, token: accessToken, total: fare.total, idCheck: { ok: idCheck.ok, error: idCheck.error }, otp });
+  res.status(201).json({ id, total: fare.total, idCheck: { ok: idCheck.ok, error: idCheck.error }, otp });
 }));
 
-app.post('/api/bookings/lookup', (req, res) => {
-  rateLimit('lookup:' + req.ip, 20, 600000);
-  const b = db.prepare('SELECT id, access_token, phone FROM bookings WHERE id = ?').get(String(req.body.id || '').trim().toUpperCase());
-  if (!b || b.phone !== V.normPhone(req.body.phone)) throw new HttpError(404, 'No booking found for this Booking ID and mobile number');
-  res.json({ id: b.id, token: b.access_token });
+// ---------- customer account API ----------
+const findByLogin = (login) => {
+  const s = String(login || '').trim();
+  return s.includes('@') ? db.prepare('SELECT * FROM customers WHERE email_hash = ?').get(emailHash(s))
+    : V.validPhone(s) ? db.prepare('SELECT * FROM customers WHERE phone_hash = ?').get(phoneHash(s)) : null;
+};
+const otpTarget = (c, kind) => ({ id: `cust:${c.id}:${kind}`, phone: decPII(c.phone_enc), email: decPII(c.email_enc) });
+const checkPassword = (pw) => {
+  const p = String(pw || '');
+  if (p.length < 8 || p.length > 128) throw bad('Password must be 8–128 characters');
+  if (!/[A-Za-z]/.test(p) || !/\d/.test(p)) throw bad('Password must contain letters and at least one number');
+};
+
+app.post('/api/auth/register', wrap(async (req, res) => {
+  rateLimit('register:' + req.ip, 8, 3600000);
+  const b = req.body || {};
+  const name = String(b.name || '').trim();
+  if (name.length < 2 || name.length > 80) throw bad('Enter your full name');
+  if (!V.validPhone(b.phone)) throw bad('Enter a valid 10-digit Indian mobile number');
+  if (!V.validEmail(b.email)) throw bad('Enter a valid email address');
+  checkPassword(b.password);
+  const ph = phoneHash(b.phone), eh = emailHash(b.email);
+  const existing = db.prepare('SELECT * FROM customers WHERE phone_hash = ? OR email_hash = ?').all(ph, eh);
+  if (existing.some((x) => x.verified)) throw new HttpError(409, 'An account with this mobile or email already exists. Please log in or reset your password.');
+  existing.forEach((x) => db.prepare('DELETE FROM customers WHERE id = ? AND verified = 0').run(x.id)); // abandoned sign-ups
+  const r = db.prepare('INSERT INTO customers (name_enc, phone_enc, email_enc, phone_hash, email_hash, password_hash) VALUES (?,?,?,?,?,?)')
+    .run(encPII(name), encPII(V.normPhone(b.phone)), encPII(String(b.email).trim().toLowerCase()), ph, eh, sec.hashPassword(b.password));
+  const c = loadCustomer(r.lastInsertRowid);
+  const otp = await issueOtp(otpTarget(c, 'verify'), 'verify your new account');
+  res.status(201).json({ customerId: c.id, otp });
+}));
+
+app.post('/api/auth/verify', (req, res) => {
+  rateLimit('cverify:' + req.ip, 30, 600000);
+  const c = loadCustomer(req.body.customerId);
+  if (!c) throw bad('Sign-up not found. Please register again.');
+  if (!c.verified) { checkOtp(`cust:${c.id}:verify`, req.body.code); db.prepare('UPDATE customers SET verified = 1, last_login_at = ? WHERE id = ?').run(nowIso(), c.id); }
+  else throw bad('Account already verified. Please log in.');
+  const v = loadCustomer(c.id);
+  res.json({ token: custToken(v), user: publicCustomer(v) });
+});
+
+app.post('/api/auth/resend', wrap(async (req, res) => {
+  const c = loadCustomer(req.body.customerId);
+  if (!c || c.verified) throw bad('Nothing to verify');
+  res.json(await issueOtp(otpTarget(c, 'verify'), 'verify your new account'));
+}));
+
+app.post('/api/auth/login', wrap(async (req, res) => {
+  rateLimit('clogin:' + req.ip, 15, 600000);
+  rateLimit('cloginid:' + String(req.body.login || '').toLowerCase(), 8, 600000);
+  const c = findByLogin(req.body.login);
+  if (!c || !sec.verifyPassword(req.body.password || '', c.password_hash)) throw new HttpError(401, 'Wrong mobile/email or password');
+  if (!c.verified) {
+    const otp = await issueOtp(otpTarget(c, 'verify'), 'verify your new account').catch(() => null);
+    const e = new HttpError(403, 'Please verify your mobile/email with the OTP we just sent'); e.extra = { needVerify: true, customerId: c.id, otp }; throw e;
+  }
+  db.prepare('UPDATE customers SET last_login_at = ? WHERE id = ?').run(nowIso(), c.id);
+  res.json({ token: custToken(c), user: publicCustomer(c) });
+}));
+
+// Forgot password: same reply whether or not the account exists (no account discovery)
+app.post('/api/auth/forgot', wrap(async (req, res) => {
+  rateLimit('forgot:' + req.ip, 6, 3600000);
+  const c = findByLogin(req.body.login);
+  let otp;
+  if (c && c.verified) otp = await issueOtp(otpTarget(c, 'reset'), 'reset your password').catch((e) => { if (e.status === 429) throw e; return null; });
+  res.json({ ok: true, message: 'If an account exists, an OTP has been sent to its mobile and email.', otp: otp && { devOtp: otp.devOtp } });
+}));
+
+app.post('/api/auth/reset', (req, res) => {
+  rateLimit('reset:' + req.ip, 15, 600000);
+  const c = findByLogin(req.body.login);
+  if (!c || !c.verified) throw bad('Incorrect OTP or account');
+  checkOtp(`cust:${c.id}:reset`, req.body.code);
+  checkPassword(req.body.password);
+  db.prepare('UPDATE customers SET password_hash = ? WHERE id = ?').run(sec.hashPassword(req.body.password), c.id);
+  const v = loadCustomer(c.id); // new hash → all older sessions stop working
+  res.json({ token: custToken(v), user: publicCustomer(v) });
+});
+
+app.get('/api/auth/me', requireCustomer, (req, res) => res.json(publicCustomer(req.customer)));
+
+app.post('/api/auth/password', requireCustomer, (req, res) => {
+  if (!sec.verifyPassword(req.body.current || '', req.customer.password_hash)) throw bad('Current password is wrong');
+  checkPassword(req.body.next);
+  db.prepare('UPDATE customers SET password_hash = ? WHERE id = ?').run(sec.hashPassword(req.body.next), req.customer.id);
+  const v = loadCustomer(req.customer.id);
+  res.json({ token: custToken(v) });
+});
+
+app.get('/api/me/bookings', requireCustomer, (req, res) => {
+  const rows = db.prepare('SELECT * FROM bookings WHERE customer_id = ? OR phone_hash = ? ORDER BY pickup_at DESC LIMIT 100').all(req.customer.id, req.customer.phone_hash);
+  res.json(rows.map((r) => { const b = hydrate(r); return { id: b.id, status: b.status, statusLabel: STATUS_LABELS[b.status], pickupAt: b.pickup_at, pickup: b.pickup_name, drop: b.drop_name, total: b.total, invoiceNo: b.invoice_no }; }));
 });
 
 app.get('/api/bookings/:id', (req, res) => res.json(serialize(authBooking(req), { admin: isAdmin(req) })));
@@ -334,16 +492,7 @@ app.post('/api/bookings/:id/otp/resend', wrap(async (req, res) => {
 app.post('/api/bookings/:id/otp/verify', (req, res) => {
   const b = authBooking(req);
   if (b.status !== 'otp_pending') return res.json({ ok: true, status: b.status });
-  const o = db.prepare('SELECT * FROM otps WHERE booking_id = ? AND used = 0 ORDER BY id DESC LIMIT 1').get(b.id);
-  if (!o) throw bad('No active OTP. Please request a new one.');
-  if (Date.now() > o.expires_at) throw bad('OTP expired. Please request a new one.');
-  if (o.attempts >= 5) throw bad('Too many wrong attempts. Please request a new OTP.');
-  const code = String(req.body.code || '').replace(/\D/g, '');
-  if (!sec.safeEqual(sec.hmac(b.id + code), o.code_hash)) {
-    db.prepare('UPDATE otps SET attempts = attempts + 1 WHERE id = ?').run(o.id);
-    throw bad(`Incorrect OTP. ${4 - o.attempts} attempt(s) left.`);
-  }
-  db.prepare('UPDATE otps SET used = 1 WHERE id = ?').run(o.id);
+  checkOtp(b.id, req.body.code);
   db.prepare("UPDATE bookings SET status='payment_pending', otp_verified_at=? WHERE id=?").run(nowIso(), b.id);
   logEvent(b.id, 'otp', 'Mobile & email verified by OTP', who(req));
   res.json({ ok: true, status: 'payment_pending' });
@@ -352,7 +501,7 @@ app.post('/api/bookings/:id/otp/verify', (req, res) => {
 app.get('/api/bookings/:id/payment', wrap(async (req, res) => {
   const b = authBooking(req);
   if (b.status === 'otp_pending') throw bad('Verify OTP first');
-  const u = new URLSearchParams({ pa: cfg.business.upiId, pn: cfg.business.upiName, am: b.total.toFixed(2), cu: 'INR', tn: `Shubh Travel booking ${b.id}`, tr: b.id });
+  const u = new URLSearchParams({ pa: cfg.business.upiId, pn: cfg.business.upiName, am: b.total.toFixed(2), cu: 'INR', tn: `Shubh-Travel booking ${b.id}`, tr: b.id });
   const upiLink = 'upi://pay?' + u.toString().replace(/\+/g, '%20').replace(/%40/g, '@');
   res.json({ amount: b.total, upiId: cfg.business.upiId, payee: cfg.business.upiName, upiLink, qr: await QRCode.toDataURL(upiLink, { margin: 1, width: 280 }), status: b.payment_status });
 }));
@@ -456,7 +605,7 @@ app.post('/api/admin/login', (req, res) => {
   rateLimit('admin:' + req.ip, 10, 600000);
   rateLimit('adminuser:' + username, 10, 600000);
   let acc = null;
-  if (username === 'owner') { if (sec.safeEqual(req.body.password || '', cfg.adminPassword)) acc = loadAccount('owner'); }
+  if (username === 'owner') { if (sec.verifyPassword(req.body.password || '', setting('owner_pw_hash'))) acc = loadAccount('owner'); }
   else {
     const s = db.prepare('SELECT * FROM staff WHERE username = ?').get(username);
     if (s && s.active && sec.verifyPassword(req.body.password || '', s.password_hash)) acc = loadAccount(String(s.id));
@@ -508,11 +657,12 @@ app.post('/api/admin/2fa/disable', requireAdmin, (req, res) => {
 });
 
 app.post('/api/admin/password', requireAdmin, (req, res) => {
-  if (req.admin.role === 'owner') throw bad('The owner password is set with ADMIN_PASSWORD on the server (Render → Environment)');
-  const s = db.prepare('SELECT * FROM staff WHERE id = ?').get(Number(req.admin.uid));
-  if (!sec.verifyPassword(req.body.current || '', s.password_hash)) throw bad('Current password is wrong');
-  if (String(req.body.next || '').length < 10) throw bad('New password must be at least 10 characters');
-  db.prepare('UPDATE staff SET password_hash = ? WHERE id = ?').run(sec.hashPassword(req.body.next), s.id);
+  const owner = req.admin.role === 'owner';
+  const current = owner ? setting('owner_pw_hash') : db.prepare('SELECT password_hash FROM staff WHERE id = ?').get(Number(req.admin.uid)).password_hash;
+  if (!sec.verifyPassword(req.body.current || '', current)) throw bad('Current password is wrong');
+  if (String(req.body.next || '').length < (owner ? 12 : 10)) throw bad(`New password must be at least ${owner ? 12 : 10} characters`);
+  if (owner) setSetting('owner_pw_hash', sec.hashPassword(req.body.next));
+  else db.prepare('UPDATE staff SET password_hash = ? WHERE id = ?').run(sec.hashPassword(req.body.next), Number(req.admin.uid));
   audit(req, 'password_changed');
   res.json({ ok: true, relogin: true });
 });
@@ -553,9 +703,12 @@ app.get('/api/admin/stats', requireAdmin, (req, res) => {
 });
 
 app.get('/api/admin/bookings', requireAdmin, (req, res) => {
-  const q = `%${String(req.query.q || '').trim()}%`;
+  // Names and mobiles are encrypted in the DB, so search runs on decrypted rows in memory (fine for a small fleet).
+  const q = String(req.query.q || '').trim().toLowerCase();
   const st = String(req.query.status || '');
-  const rows = db.prepare(`SELECT * FROM bookings WHERE (id LIKE ? OR customer_name LIKE ? OR phone LIKE ?) AND (? = '' OR status = ?) ORDER BY created_at DESC LIMIT 200`).all(q, q, q, st, st);
+  const rows = db.prepare(`SELECT * FROM bookings WHERE (? = '' OR status = ?) ORDER BY created_at DESC LIMIT 2000`).all(st, st).map(hydrate)
+    .filter((b) => !q || b.id.toLowerCase().includes(q) || String(b.customer_name || '').toLowerCase().includes(q) || String(b.phone || '').includes(q))
+    .slice(0, 200);
   res.json(rows.map((b) => serialize(b, { admin: true })));
 });
 
@@ -685,7 +838,7 @@ if (require.main === module) {
     process.exit(1);
   }
   app.listen(cfg.port, () => {
-    console.log(`Shubh Travel running on http://localhost:${cfg.port}`);
+    console.log(`Shubh-Travel running on http://localhost:${cfg.port}`);
     if (cfg.adminPassword === 'admin123') console.warn('WARNING: default admin password in use – set ADMIN_PASSWORD in .env');
   });
 }

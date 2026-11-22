@@ -234,10 +234,11 @@ async function tabFleet(el) {
 async function tabSecurity(el) {
   el.innerHTML = `<div class="grid g2">
       <div class="card" id="mfa"><h3 class="mb">2-step login</h3><span class="spinner"></span></div>
-      ${isOwner() ? '' : `<form class="card" id="pwf"><h3 class="mb">Change my password</h3>
+      <form class="card" id="pwf"><h3 class="mb">Change my password</h3>
         <label class="f">Current password<input type="password" name="current" required autocomplete="current-password"></label>
-        <label class="f">New password (min 10 characters)<input type="password" name="next" required minlength="10" autocomplete="new-password"></label>
-        <button class="btn mt">Change password</button></form>`}
+        <label class="f">New password (min ${isOwner() ? 12 : 10} characters)<input type="password" name="next" required minlength="${isOwner() ? 12 : 10}" autocomplete="new-password"></label>
+        ${isOwner() ? '<p class="small muted">Passwords are stored only as a secure hash. After you change it here, the ADMIN_PASSWORD on Render no longer works. To recover a forgotten password, set a new ADMIN_PASSWORD in Render → Environment.</p>' : ''}
+        <button class="btn mt">Change password</button></form>
       ${isOwner() ? `<form class="card" id="sf"><h3 class="mb">Add staff member</h3>
         <label class="f">Name<input name="name" required></label>
         <label class="f">Username<input name="username" required placeholder="e.g. ravi" autocapitalize="none" spellcheck="false"></label>
@@ -274,14 +275,12 @@ async function tabSecurity(el) {
   };
   mfa();
 
-  if (!isOwner()) {
-    $('#pwf').onsubmit = async (e) => {
-      e.preventDefault();
-      try { await api('/api/admin/password', { method: 'POST', admin: true, body: Object.fromEntries(new FormData(e.target)) }); toast('Password changed – log in again'); store.del('adminToken'); renderLogin($('#main')); }
-      catch (er) { handleAuth(er); }
-    };
-    return;
-  }
+  $('#pwf').onsubmit = async (e) => {
+    e.preventDefault();
+    try { await api('/api/admin/password', { method: 'POST', admin: true, body: Object.fromEntries(new FormData(e.target)) }); toast('Password changed – log in again'); store.del('adminToken'); renderLogin($('#main')); }
+    catch (er) { handleAuth(er); }
+  };
+  if (!isOwner()) return;
 
   const load = async () => {
     try {

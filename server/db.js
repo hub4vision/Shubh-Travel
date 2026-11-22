@@ -78,8 +78,24 @@ CREATE TABLE IF NOT EXISTS audit_log (
   actor TEXT NOT NULL, action TEXT NOT NULL, detail TEXT, ip TEXT
 );
 `);
-// Migration: who performed each booking event (owner / staff username / customer)
-if (!db.prepare("SELECT 1 FROM pragma_table_info('booking_events') WHERE name = 'actor'").get()) db.exec('ALTER TABLE booking_events ADD COLUMN actor TEXT');
+// Customer accounts. Personal fields are AES-256-GCM encrypted ("enc1:" prefix); lookups use keyed HMAC hashes.
+db.exec(`
+CREATE TABLE IF NOT EXISTS customers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name_enc TEXT NOT NULL, phone_enc TEXT NOT NULL, email_enc TEXT NOT NULL,
+  phone_hash TEXT UNIQUE NOT NULL, email_hash TEXT UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL,
+  verified INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')), last_login_at TEXT
+);
+`);
+const addCol = (table, col, def) => { if (!db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).get(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`); };
+// Migrations
+addCol('booking_events', 'actor', 'TEXT'); // who performed each booking event (owner / staff username / customer)
+addCol('bookings', 'customer_id', 'INTEGER REFERENCES customers(id)');
+addCol('bookings', 'phone_hash', 'TEXT');
+addCol('bookings', 'email_hash', 'TEXT');
+db.exec('CREATE INDEX IF NOT EXISTS ix_bookings_customer ON bookings(customer_id); CREATE INDEX IF NOT EXISTS ix_bookings_phone_hash ON bookings(phone_hash);');
 
 // Demo vehicle so tracking works out of the box. Replace with real fleet via Admin → Fleet.
 // In production its GPS device ID is long and random, because the ID is what authorises position updates.

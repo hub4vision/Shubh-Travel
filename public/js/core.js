@@ -11,18 +11,34 @@ export const debounce = (fn, ms = 300) => { let t; return (...a) => { clearTimeo
 
 export const state = { config: null };
 
-export async function api(path, { method = 'GET', body, token, admin } = {}) {
+export async function api(path, { method = 'GET', body, admin } = {}) {
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  if (token) headers['X-Booking-Token'] = token;
+  const ct = store.get('custToken');
+  if (ct) headers['X-Customer-Token'] = ct;
   const at = admin ? store.get('adminToken') : null;
   if (at) headers.Authorization = 'Bearer ' + at;
   let res;
   try { res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }); }
   catch { throw new Error('You appear to be offline. Check your internet connection and try again.'); }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(data.error || `Request failed (${res.status})`); e.status = res.status; e.data = data; throw e; }
+  if (!res.ok) {
+    // Expired / revoked customer session (e.g. password changed elsewhere): sign out on this device
+    if (res.status === 401 && ct && !admin && !path.startsWith('/api/auth/')) { clearCust(); }
+    const e = new Error(data.error || `Request failed (${res.status})`); e.status = res.status; e.data = data; throw e;
+  }
   return data;
+}
+
+// Customer session (login with password). The token is signed by the server and expires in 30 days.
+export const custUser = () => (store.get('custToken') ? store.get('custUser') : null);
+export function setCust(token, user) { store.set('custToken', token); store.set('custUser', user); store.del('bookings'); updateAcctLink(); }
+export function clearCust() { store.del('custToken'); store.del('custUser'); updateAcctLink(); }
+export function updateAcctLink() {
+  const a = document.getElementById('acctLink'); if (!a) return;
+  const u = custUser();
+  a.textContent = u ? `👤 ${u.name.split(' ')[0]}` : 'Log in';
+  a.setAttribute('href', u ? '#/account' : '#/login');
 }
 
 export const store = {
@@ -30,10 +46,6 @@ export const store = {
   set(k, v) { try { localStorage.setItem('st.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
   del(k) { try { localStorage.removeItem('st.' + k); } catch { /* ignore */ } },
 };
-export function saveBookingToken(id, token) {
-  const m = store.get('bookings', {}); m[id] = { token, savedAt: Date.now() }; store.set('bookings', m);
-}
-export const bookingToken = (id) => store.get('bookings', {})[id]?.token;
 
 export function toast(msg, err = false) {
   const t = $('#toast');

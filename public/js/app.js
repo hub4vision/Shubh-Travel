@@ -1,4 +1,5 @@
-import { $, $$, api, state, esc } from './core.js';
+import { $, $$, api, state, esc, updateAcctLink } from './core.js';
+import { renderLogin, renderAccount } from './account.js';
 import { renderBook } from './booking.js';
 import { renderHome, renderFleet, renderFares, renderMy, renderBooking, renderInvoice, stopPolling } from './pages.js';
 import { renderAdmin, stopAdminTimers } from './admin.js';
@@ -11,6 +12,7 @@ async function route() {
   const params = new URLSearchParams(qs || '');
   const seg = path.split('/').filter(Boolean);
   $$('#nav a').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === '#/' + (seg[0] || '')));
+  updateAcctLink();
   $('#nav').classList.remove('open'); $('#burger').setAttribute('aria-expanded', 'false');
   try {
     switch (seg[0]) {
@@ -18,7 +20,9 @@ async function route() {
       case 'book': renderBook(main, params); break;
       case 'fleet': renderFleet(main); break;
       case 'fares': renderFares(main); break;
-      case 'my': renderMy(main); break;
+      case 'my': await renderMy(main); break;
+      case 'login': renderLogin(main, params); break;
+      case 'account': await renderAccount(main); break;
       case 'booking': await renderBooking(main, seg[1]); break;
       case 'invoice': await renderInvoice(main, seg[1]); break;
       case 'admin': renderAdmin(main, params); break;

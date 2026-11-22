@@ -1,4 +1,4 @@
-# Shubh Travel – Dzire cab booking for Delhi NCR
+# Shubh-Travel – Dzire cab booking for Delhi NCR
 
 A website that also installs as a phone app (PWA) on Android, iPhone and desktop browsers. One Node.js server, no build step.
 
@@ -15,6 +15,8 @@ A website that also installs as a phone app (PWA) on Android, iPhone and desktop
 | UPI payment | UPI QR code and an "open UPI app" deep link with the exact amount. The customer enters the UTR and the owner verifies it. The owner can also mark a booking paid (cash or phone booking) |
 | Invoice | Issued automatically when payment is confirmed (`SHT/2026-27/00001`). GST tax invoice with CGST+SGST or IGST and SAC 996412; print/Save as PDF |
 | GPS tracking | The car's GPS posts its position to the server. Customers see live position, ETA, planned route and the path driven. The owner can track any car by number, with history and replay |
+| Customer accounts | Customers sign up with name, mobile, email and a password (verified by OTP), and must log in to book. **My Bookings**, itineraries, invoices and live tracking are visible only to the logged-in account holder or the office. Includes forgot-password by OTP and change password |
+| Car features | Dashcam (front + cabin recording) and a company-fitted music system (Bluetooth / USB / FM) are listed on the car page and the home page |
 | Book on call | Call/WhatsApp buttons everywhere; **+ Phone booking** in the owner dashboard (the customer reads the OTP out over the phone) |
 
 ## Run locally
@@ -23,7 +25,7 @@ npm install
 npm start            # http://localhost:3000
 npm test             # fare + ID validation unit tests
 ```
-Owner dashboard: `#/admin`, username `owner`, password = `ADMIN_PASSWORD` (dev default `admin123`). Under **Staff & security** the owner can add staff logins, turn on 2-step login (authenticator app) and see the activity log.
+Owner dashboard: `#/admin`, username `owner`. The first login uses `ADMIN_PASSWORD` (dev default `admin123`), which is then stored only as a scrypt hash in the database. Change it under **Staff & security**. To recover a forgotten owner password, set a new `ADMIN_PASSWORD` on the server. Under **Staff & security** the owner can add staff logins, turn on 2-step login (authenticator app) and see the activity log.
 In dev mode the OTP is shown on screen and printed in the server console because no SMS gateway is configured yet.
 
 ### Simulate the car moving
@@ -48,7 +50,7 @@ Set the car's **GPS device ID** in Owner → Fleet & GPS (at least 12 characters
 The server will not start in production with the default admin password or secret key.
 
 ## Security summary
-- **Customers:** each booking has its own random 192-bit access token. OTPs are stored only as HMAC hashes, and ID numbers and uploaded ID documents are AES-256-GCM encrypted.
+- **Customers:** password accounts. Passwords are scrypt-hashed, and sessions are signed, last 30 days, and are revoked when the password changes. Names, mobiles, emails, passenger lists and notes are AES-256-GCM encrypted in the database, and lookups use keyed HMAC hashes. ID numbers and uploaded ID documents are also encrypted, and OTPs are stored only as HMAC hashes.
 - **Office:** owner and staff accounts (scrypt-hashed passwords) with optional TOTP 2-step login. Sessions are signed, last 12 hours, and are revoked when the password changes or a staff account is disabled.
 - **Activity log:** records logins, failed logins, staff and vehicle changes, and every ID-document view. Every booking event records who did it.
 - **Headers:** Content-Security-Policy, HSTS (on HTTPS), X-Frame-Options, nosniff, Referrer-Policy and Permissions-Policy.

@@ -1,4 +1,4 @@
-import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, saveBookingToken, state, debounce } from './core.js';
+import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, state, debounce, custUser } from './core.js';
 
 const STEPS = ['Trip & Fare', 'Passengers & Luggage', 'Contact & ID', 'Verify OTP', 'Payment'];
 const blank = () => ({
@@ -18,6 +18,18 @@ export function prefillTrip(p) { bk = { ...blank(), ...(store.get('draft') || {}
 export function renderBook(main, params) {
   if (!bk) bk = { ...blank(), ...(store.get('draft') || {}), step: 0, booking: null };
   if (params.get('source') === 'phone') bk.source = 'phone';
+  else if (bk.source === 'phone' && !store.get('adminToken')) bk.source = undefined;
+  // Customers must be logged in to book (the office can book by phone for anyone)
+  if (bk.source !== 'phone' && !custUser()) {
+    saveDraft();
+    main.innerHTML = `<div class="wrap" style="max-width:520px"><div class="card center"><h2>Log in to book</h2>
+      <p class="muted mt">Create a free account or log in with your password. Your bookings, invoices and live tracking stay private to your account.</p>
+      <div class="row mt" style="justify-content:center"><a class="btn" href="#/login?next=/book">Log in</a><a class="btn btn-ghost" href="#/login?mode=register&next=/book">Create account</a></div>
+      <p class="small muted mt">Prefer to book by phone? Call <a href="tel:${esc(state.config.business.phone)}">${esc(state.config.business.phone)}</a>.</p></div></div>`;
+    return;
+  }
+  const u = custUser();
+  if (bk.source !== 'phone' && u) { bk.customer.phone = u.phone; bk.customer.email = u.email; if (!bk.customer.name) bk.customer.name = u.name; }
   if (!bk.pickupAt || new Date(fromLocalInput(bk.pickupAt)) < Date.now() + 30 * 60000) bk.pickupAt = toLocalInput(new Date(Date.now() + 2 * 3600000));
   main.innerHTML = `<div class="wrap">
     <h1 class="sec-title">Book your Dzire</h1>
@@ -210,18 +222,19 @@ function stepPax(el) {
 // ---------- Step 3: contact & ID ----------
 function stepContact(el) {
   const c = bk.customer;
+  const lockContact = bk.source !== 'phone' && !!custUser();
   const types = state.config.idTypes;
   el.innerHTML = `<div class="card"><h3>Contact & identity</h3><p class="small muted mb">Mobile, email and one government photo ID are required for every booking (passenger safety rule).</p>
     <div class="grid g2">
       <label class="f"><span>Booking person's name <span class="req">*</span></span><input id="cn" value="${esc(c.name)}" autocomplete="name"></label>
-      <label class="f"><span>Mobile number <span class="req">*</span></span><input id="cp" type="tel" inputmode="numeric" maxlength="14" placeholder="10-digit mobile" value="${esc(c.phone)}" autocomplete="tel-national"><span class="hint">OTP will be sent here</span></label>
-      <label class="f"><span>Email <span class="req">*</span></span><input id="ce" type="email" value="${esc(c.email)}" autocomplete="email"><span class="hint">Invoice & OTP will be emailed</span></label>
+      <label class="f"><span>Mobile number <span class="req">*</span></span><input id="cp" type="tel" inputmode="numeric" maxlength="14" placeholder="10-digit mobile" value="${esc(c.phone)}" autocomplete="tel-national" ${lockContact ? 'readonly' : ''}><span class="hint">${lockContact ? 'From your account · ' : ''}OTP will be sent here</span></label>
+      <label class="f"><span>Email <span class="req">*</span></span><input id="ce" type="email" value="${esc(c.email)}" autocomplete="email" ${lockContact ? 'readonly' : ''}><span class="hint">${lockContact ? 'From your account · ' : ''}Invoice & OTP will be emailed</span></label>
       <label class="f"><span>ID card type <span class="req">*</span></span><select id="it">${Object.entries(types).map(([k, v]) => `<option value="${k}" ${c.idType === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
       <label class="f"><span>ID card number <span class="req">*</span></span><input id="in" value="${esc(c.idNumber)}" autocomplete="off" autocapitalize="characters" spellcheck="false"><span class="hint" id="ih">${esc(types[c.idType].hint)}</span></label>
       <label class="f">Upload ID (optional)<input id="idf" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"><span class="hint">JPG/PNG/PDF up to 2.5 MB – speeds up verification</span></label>
     </div>
     <label class="f mt">Notes for driver (optional)<textarea id="nt" maxlength="500" placeholder="Flight no., landmark, child seat request…">${esc(bk.notes)}</textarea></label>
-    <label class="row small mt" style="align-items:flex-start;gap:8px"><input type="checkbox" id="agree" style="width:auto;min-height:auto;margin-top:3px"> <span>I confirm the details are correct and agree that Shubh Travel may store my ID & trip details for passenger safety and invoicing. ID numbers are stored encrypted.</span></label>
+    <label class="row small mt" style="align-items:flex-start;gap:8px"><input type="checkbox" id="agree" style="width:auto;min-height:auto;margin-top:3px"> <span>I confirm the details are correct and agree that Shubh-Travel may store my ID & trip details for passenger safety and invoicing. ID numbers are stored encrypted.</span></label>
     <div class="alert err" id="cErr" hidden></div>
     <div class="row mt"><button class="btn btn-ghost" id="back">← Back</button><button class="btn" data-next>Send OTP & Book</button></div></div>`;
   const bind = (id, fn) => { $(id).oninput = (e) => { fn(e.target.value); saveDraft(); }; };
@@ -257,7 +270,7 @@ function stepContact(el) {
         from: bk.from, to: bk.to, pickupAt: fromLocalInput(bk.pickupAt), tripType: bk.tripType, days: bk.days,
         luggage: bk.luggage, passengers: bk.passengers, customer: c, notes: bk.notes, idDoc, source: bk.source,
       } });
-      bk.booking = r; saveBookingToken(r.id, r.token);
+      bk.booking = r;
       setStep(3);
     } catch (e) { fail(e.message); busy(ev.currentTarget, false); }
   };
@@ -282,7 +295,7 @@ function stepOtp(el) {
   const tick = () => { rs.textContent = left > 0 ? `Resend in ${left}s` : 'Resend OTP'; rs.disabled = left > 0; if (left-- > 0) rs._t = setTimeout(tick, 1000); };
   tick();
   rs.onclick = async () => {
-    try { const o = await api(`/api/bookings/${b.id}/otp/resend`, { method: 'POST', token: b.token, body: {} }); showDev(o); toast('New OTP sent'); left = 30; tick(); }
+    try { const o = await api(`/api/bookings/${b.id}/otp/resend`, { method: 'POST', admin: bk.source === 'phone', body: {} }); showDev(o); toast('New OTP sent'); left = 30; tick(); }
     catch (e) { toast(e.message, true); }
   };
   const otp = $('#otp'); otp.focus();
@@ -291,7 +304,7 @@ function stepOtp(el) {
     const err = $('#oErr'); err.hidden = true;
     if (otp.value.length !== 6) { err.textContent = 'Enter the 6-digit OTP'; err.hidden = false; return; }
     busy(ev.currentTarget, true, 'Verifying…');
-    try { await api(`/api/bookings/${b.id}/otp/verify`, { method: 'POST', token: b.token, body: { code: otp.value } }); clearTimeout(rs._t); toast('Verified ✓'); setStep(4); }
+    try { await api(`/api/bookings/${b.id}/otp/verify`, { method: 'POST', admin: bk.source === 'phone', body: { code: otp.value } }); clearTimeout(rs._t); toast('Verified ✓'); setStep(4); }
     catch (e) { err.textContent = e.message; err.hidden = false; busy(ev.currentTarget, false); }
   };
 }
@@ -301,7 +314,7 @@ async function stepPay(el) {
   const b = bk.booking;
   el.innerHTML = '<div class="card center"><span class="spinner"></span> Preparing UPI payment…</div>';
   try {
-    const p = await api(`/api/bookings/${b.id}/payment`, { token: b.token });
+    const p = await api(`/api/bookings/${b.id}/payment`, { admin: bk.source === 'phone' });
     const biz = state.config.business;
     el.innerHTML = `<div class="card center">
       <h3>Pay by UPI</h3>
@@ -322,7 +335,7 @@ async function stepPay(el) {
       const err = $('#pErr'); err.hidden = true;
       busy(ev.currentTarget, true, 'Submitting…');
       try {
-        await api(`/api/bookings/${b.id}/payment`, { method: 'POST', token: b.token, body: { ref: $('#utr').value.trim() } });
+        await api(`/api/bookings/${b.id}/payment`, { method: 'POST', admin: bk.source === 'phone', body: { ref: $('#utr').value.trim() } });
         store.del('draft'); const id = b.id; bk = null;
         toast('Payment submitted – we are verifying it');
         location.hash = `#/booking/${id}`;

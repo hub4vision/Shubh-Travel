@@ -23,9 +23,9 @@ async function sendEmail(to, subject, text) {
   catch (e) { console.error('Email failed', e.message); return { channel: 'email', delivered: false, mode: 'smtp' }; }
 }
 
-async function sendOtp(phone, email, code, bookingId) {
-  const msg = `${code} is your ${business.name} OTP to verify booking ${bookingId}. Valid for 5 minutes. Do not share it with anyone.`;
-  return Promise.all([sendSms(phone, msg), sendEmail(email, `${business.name} booking OTP`, msg)]);
+async function sendOtp(phone, email, code, purpose) {
+  const msg = `${code} is your ${business.name} OTP to ${purpose}. Valid for 5 minutes. Do not share it with anyone.`;
+  return Promise.all([sendSms(phone, msg), sendEmail(email, `${business.name} OTP`, msg)]);
 }
 
 module.exports = { sendSms, sendEmail, sendOtp };

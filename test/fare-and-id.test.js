@@ -73,3 +73,10 @@ test('phone & email', () => {
   assert.ok(V.validEmail('a.b@example.com'));
   assert.ok(!V.validEmail('a@b'));
 });
+
+test('mobile numbers: +91/0 prefixes stripped, numbers starting with 91 stay valid', () => {
+  const V = require('../server/validate');
+  for (const p of ['9123456780', '+91 91234 56780', '919123456780', '09123456780', '98765-43210']) assert.ok(V.validPhone(p), p);
+  for (const p of ['5123456789', '91234', '']) assert.ok(!V.validPhone(p), p);
+  assert.equal(V.normPhone('+91 91234 56780'), '9123456780');
+});

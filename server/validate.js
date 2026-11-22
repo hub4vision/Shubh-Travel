@@ -62,8 +62,9 @@ function maskId(type, v) {
   return v.slice(0, 2) + '*'.repeat(Math.max(0, v.length - 6)) + v.slice(-4);
 }
 
-const validPhone = (p) => /^[6-9]\d{9}$/.test(String(p || '').replace(/^(\+?91)/, '').replace(/\D/g, ''));
 const normPhone = (p) => String(p || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').replace(/^0(?=\d{10}$)/, '');
+// Strip a +91 / 0 prefix only when 10 digits remain, so numbers that themselves start with 91 (91234 56780) stay valid
+const validPhone = (p) => /^[6-9]\d{9}$/.test(normPhone(p));
 const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(e || '').trim());
 const normVehicle = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
