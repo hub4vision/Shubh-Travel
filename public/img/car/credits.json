@@ -1,7 +1,7 @@
 [
  {
   "file": "dzire-1.jpg",
-  "caption": "2026 Dzire – front (Arctic White)",
+  "caption": "New Dzire – front view",
   "author": "Haysnawri10",
   "license": "CC BY-SA 4.0",
   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
@@ -10,7 +10,7 @@
  },
  {
   "file": "dzire-2.jpg",
-  "caption": "2026 Dzire – rear and boot",
+  "caption": "New Dzire – rear view and boot",
   "author": "Haysnawri10",
   "license": "CC BY-SA 4.0",
   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
@@ -19,42 +19,19 @@
  },
  {
   "file": "dzire-3.jpg",
-  "caption": "New Dzire – side",
+  "caption": "New Dzire – side view",
   "author": "Ethan Llamas",
   "license": "CC BY-SA 4.0",
   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:Suzuki_Dzire_II_1.2_GLX_Hybrid_Arctic_White_Pearl.jpg"
+  "source": "https://commons.wikimedia.org/wiki/File:Suzuki_Dzire_II_1.2_GLX_Hybrid_Arctic_White_Pearl.jpg",
+  "edited": "number plate replaced with a Shubh-Travel plate"
  },
  {
   "file": "dzire-4.jpg",
-  "caption": "New Dzire – front (Magma Grey)",
-  "author": "Ethan Llamas",
-  "license": "CC BY-SA 4.0",
-  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:Suzuki_Dzire_II_1.2_GLX_Hybrid_Magma_Gray_Metallic_01.jpg"
- },
- {
-  "file": "dzire-5.jpg",
-  "caption": "New Dzire – rear (Magma Grey)",
-  "author": "Ethan Llamas",
-  "license": "CC BY-SA 4.0",
-  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:Suzuki_Dzire_II_1.2_GLX_Hybrid_Magma_Gray_Metallic_02.jpg"
- },
- {
-  "file": "dzire-6.jpg",
   "caption": "New Dzire – dashboard and cabin",
   "author": "Ethan Llamas",
   "license": "CC BY-SA 4.0",
   "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
   "source": "https://commons.wikimedia.org/wiki/File:MIAS_2025_-_All-new_Suzuki_Dzire_Hybrid_05.jpg"
- },
- {
-  "file": "dzire-7.jpg",
-  "caption": "Commercial taxi with yellow plate (previous model)",
-  "author": "Sbb1413",
-  "license": "CC BY 4.0",
-  "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:AC_Taxi_(25_February_2024).jpg"
  }
 ]
