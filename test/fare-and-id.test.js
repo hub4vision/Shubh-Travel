@@ -84,11 +84,11 @@ test('mobile numbers: +91/0 prefixes stripped, numbers starting with 91 stay val
 test('hourly rental: package price, night allowance, extra km/hours with grace', () => {
   const { calculateFare, rentalExtras } = require('../server/fare');
   const day = calculateFare({ tripType: 'rental', rentalPackage: '8h80', pickupAt: '2026-12-05T10:00:00+05:30' });
-  assert.equal(day.lines.length, 1); assert.equal(day.subtotal, 1900); assert.equal(day.total, 1995);
+  assert.equal(day.lines.length, 1); assert.equal(day.subtotal, 2199); assert.equal(day.total, 2309);
   const eve = calculateFare({ tripType: 'rental', rentalPackage: '4h40', pickupAt: '2026-12-05T19:30:00+05:30' });
-  assert.ok(eve.lines.some((l) => l.label === 'Driver night allowance' && l.amount === 250));
+  assert.ok(eve.lines.some((l) => l.label === 'Driver night allowance' && l.amount === 300));
   assert.throws(() => calculateFare({ tripType: 'rental', rentalPackage: 'nope', pickupAt: '2026-12-05T10:00:00+05:30' }));
   assert.equal(rentalExtras({ rentalPackage: '8h80', actualKm: 80, actualHours: 8.25 }).total, 0);   // within 15 min grace
   const ex = rentalExtras({ rentalPackage: '8h80', actualKm: 96.4, actualHours: 9.3 });
-  assert.equal(ex.extraKm, 17); assert.equal(ex.extraHours, 2); assert.equal(ex.subtotal, 521); assert.equal(ex.total, 547);
+  assert.equal(ex.extraKm, 17); assert.equal(ex.extraHours, 2); assert.equal(ex.subtotal, 588); assert.equal(ex.total, 617);
 });

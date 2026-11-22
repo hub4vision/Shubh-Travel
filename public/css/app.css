@@ -236,7 +236,7 @@ div.f{display:flex;flex-direction:column;gap:5px;font-size:.82rem;font-weight:60
 #quick .dtp-panel{grid-template-columns:1fr}
 
 /* ---------- rental packages ---------- */
-.pkgs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.pkgs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .pkg{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:12px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);font:inherit;color:var(--tx);text-align:left;cursor:pointer;text-decoration:none}
 .pkg b{font-size:1.05rem}.pkg span{font-size:.82rem;color:var(--mut)}.pkg strong{font-size:1.25rem;color:var(--p);margin-top:4px}.pkg small{font-size:.72rem;color:var(--mut)}
 .pkg:hover{border-color:var(--p)}
@@ -244,3 +244,5 @@ div.f{display:flex;flex-direction:column;gap:5px;font-size:.82rem;font-weight:60
 .r{text-align:right}
 @media (max-width:560px){.pkgs{grid-template-columns:1fr}}
 @media print{.invoice-like{border:0;box-shadow:none}}
+.pkg-x{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);font-size:.78rem;color:var(--mut);line-height:1.45;width:100%}
+.pkg-x b{color:var(--tx)}
