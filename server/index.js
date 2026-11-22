@@ -305,11 +305,13 @@ async function quote(trip, passengers) {
     const sameSpot = geo.haversineKm(trip.from, trip.to) < 0.3;
     route = sameSpot ? { source: 'rental', distanceKm: 0, durationMin: 0, geometry: [[trip.from.lat, trip.from.lng]], steps: [] } : { ...(await geo.getRoute(trip.from, trip.to)), source: 'rental' };
   } else route = await geo.getRoute(trip.from, trip.to, trip.stops || []);
-  const fare = calculateFare({
+  // Fare rules (luggage, seats, terminal…) throw plain errors – return them to the customer as a clear 400 message
+  let fare;
+  try { fare = calculateFare({
     distanceKm: route.distanceKm, durationMin: route.durationMin, pickupAt: trip.pickupAt.toISOString(),
     tripType: trip.tripType, days: trip.days, airport: trip.from.airport || trip.to.airport, drop: { lat: trip.to.lat, lng: trip.to.lng },
     luggage: trip.luggage, passengers, car: trip.car, rentalPackage: trip.rentalPackage, airportTrip: trip.airportTrip, stops: (trip.stops || []).length,
-  });
+  }); } catch (e) { throw bad(e.message); }
   return { route, fare };
 }
 
