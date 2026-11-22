@@ -23,6 +23,8 @@ h3{font-size:1.08rem}
 .logo img{border-radius:8px}.logo b{color:var(--acc);font-weight:800}
 .topbar nav{display:flex;align-items:center;gap:18px}
 /* desktop: logo left, menu links centred, Call to Book on the right */
+/* header content lines up with the page content (same 1160px centred column as .hero-in / .wrap) */
+.topbar{padding-left:max(16px,4vw,calc((100% - 1160px) / 2));padding-right:max(16px,4vw,calc((100% - 1160px) / 2))}
 @media (min-width:861px){.topbar nav{flex:1}.topbar nav a:first-child{margin-left:auto}.topbar nav #callBtn{margin-left:auto}}
 .topbar nav a{color:#fff;font-weight:500;opacity:.92}
 .topbar nav a:hover,.topbar nav a.active{opacity:1;color:var(--acc)}
