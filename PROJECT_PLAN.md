@@ -71,6 +71,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 23 Nov 2026 | Footer "Get in touch": phone, WhatsApp, email and office address with icons (address opens Google Maps); service links moved to the Book column |
 | 23 Nov 2026 | Feature cards (home + Corporate): icon tile and heading on one line, text aligned below |
 | 23 Nov 2026 | GitHub repo made public again by the owner so Render can deploy (private-repo deploys failed intermittently with "unable to access your GitHub repository") |
 | 23 Nov 2026 | Attach your car: "Who will drive this car?" (owner / hired driver), driver licence, **driver police verification** (have certificate ≤6 months or apply through us), new stage "Driver police verification", driver added to the driver list on approval. Form labels: required * and short hints now on the same line as the label (site-wide) |

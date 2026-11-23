@@ -82,9 +82,10 @@ async function boot() {
   catch (e) { main.innerHTML = `<div class="wrap"><div class="alert err">Could not reach the server. ${esc(e.message)}</div></div>`; return; }
   const b = state.config.business;
   const tel = 'tel:' + b.phone.replace(/[^+\d]/g, '');
-  $('#callBtn').href = tel; $('#footPhone').href = tel; $('#footPhone').textContent = b.phone;
-  $('#footMail').href = 'mailto:' + b.email; $('#footMail').textContent = b.email;
-  $('#footWa').href = 'https://wa.me/' + b.whatsapp; $('#footTag').textContent = b.tagline;
+  $('#callBtn').href = tel; $('#footPhone').href = tel; $('#footPhoneT').textContent = b.phone;
+  $('#footMail').href = 'mailto:' + b.email; $('#footMailT').textContent = b.email;
+  $('#footWa').href = 'https://wa.me/' + b.whatsapp; $('#footWaT').textContent = '+' + String(b.whatsapp).replace(/^(\d{2})(\d{5})(\d{5})$/, '$1 $2 $3'); $('#footTag').textContent = b.tagline;
+  if (b.address) { $('#footAddrT').textContent = b.address.replace(/,\s*Near City Plaza|,\s*Gautam Buddha Nagar/g, ''); $('#footAddr').href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(b.address); }
   $('#fabCall').href = tel;
   $('#fabWa').href = `https://wa.me/${b.whatsapp}?text=${encodeURIComponent(`Hello ${b.name}, I want to book a cab.`)}`;
   $('#yr').textContent = new Date().getFullYear();
