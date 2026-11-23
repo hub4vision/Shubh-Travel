@@ -23,20 +23,25 @@ function rules(now = new Date()) {
         'Car passes our physical inspection (40-point check) before joining',
         'AIS-140 GPS tracker and front + cabin dashcam fitted (we help install)',
         'Owner KYC: PAN, Aadhaar and a cancelled cheque in the owner’s name',
-        'Drivers of the car must also be approved Shubh-Travel drivers',
+        'Driver of the car (you or your driver): commercial licence (LMV Transport with badge) valid 6+ months and police verification from the last 6 months – we help apply if needed',
+        'Only police-verified drivers may drive Shubh-Travel trips; any new driver must be verified before the first trip',
       ],
+      driverPccMaxDays: 180, driverDlMinDays: 180,
       docs: [
         ['rc', 'Registration certificate (RC)'], ['permit', 'Permit'], ['fitness', 'Fitness certificate'], ['insurance', 'Insurance policy'], ['puc', 'PUC certificate'],
         ['owner_pan', 'Owner PAN card'], ['owner_aadhaar', 'Owner Aadhaar'], ['cheque', 'Cancelled cheque'],
         ['photo_front', 'Car photo – front'], ['photo_rear', 'Car photo – rear'], ['photo_side', 'Car photo – side'], ['photo_interior', 'Car photo – interior'],
+        ['driver_dl', 'Driver’s driving licence (front & back)'], ['driver_photo', 'Driver’s recent photo'],
       ],
-      optionalDocs: [],
-      stages: [['submitted', 'Application submitted'], ['in_review', 'Documents verified'], ['inspection', 'Car inspection'], ['agreement', 'Agreement, GPS & dashcam'], ['approved', 'Approved – car active']],
+      optionalDocs: ['driver_pcc'],
+      extraDocs: [['driver_pcc', 'Driver police verification certificate']],
+      stages: [['submitted', 'Application submitted'], ['in_review', 'Documents verified'], ['police', 'Driver police verification'], ['inspection', 'Car inspection'], ['agreement', 'Agreement, GPS & dashcam'], ['approved', 'Approved – car active']],
       declarations: [
         ['accident', 'The car has no major accident, flood or fire damage and nothing is pending with the police or RTO'],
         ['features', 'AC, seat belts, music system and all features work; the car is clean and well maintained'],
         ['gps', 'I agree to fit an AIS-140 GPS tracker and a dashcam, and keep them working at all times'],
         ['inspect', 'I agree to a physical inspection now and surprise checks later'],
+        ['police', 'The driver agrees to police verification and a background check; only police-verified drivers will drive Shubh-Travel trips in this car'],
         ['terms', 'I agree to Shubh-Travel’s partner terms, rate card and payout schedule'],
         ['data', 'I consent to Shubh-Travel storing my details and documents (encrypted) to verify this application'],
       ],
@@ -73,7 +78,7 @@ function rules(now = new Date()) {
 
 const STATUS_LABELS = {
   otp_pending: 'Verify your mobile', docs_pending: 'Upload documents', submitted: 'Submitted – waiting for review', in_review: 'Documents verified',
-  inspection: 'Car inspection', agreement: 'Agreement, GPS & dashcam', verification: 'Police verification & medical', training: 'Interview & training',
+  inspection: 'Car inspection', police: 'Driver police verification', agreement: 'Agreement, GPS & dashcam', verification: 'Police verification & medical', training: 'Interview & training',
   on_hold: 'Action needed from you', approved: 'Approved', rejected: 'Not approved',
 };
 
@@ -101,6 +106,11 @@ function register(app, d) {
   const yearsAgo = (s) => (Date.now() - Date.parse(s)) / (365.25 * 864e5);
   const str = (v, max = 100) => String(v ?? '').trim().slice(0, max);
   const required = (kind) => R()[kind].docs.map(([k]) => k).filter((k) => !(R()[kind].optionalDocs || []).includes(k));
+  const reqFor = (a) => {
+    const base = required(a.kind);
+    if (a.kind === 'fleet' && J(sec.decrypt(a.data_enc), {}).driver?.pcc === 'have') base.push('driver_pcc');
+    return base;
+  };
   const allDocKeys = (kind) => [...R()[kind].docs, ...(R()[kind].extraDocs || [])].map(([k]) => k);
   const ownerContacts = () => ({ phone: V.normPhone(cfg.ownerAlertPhone || cfg.business.phone), email: cfg.ownerAlertEmail || cfg.business.email });
   const link = (a) => `${cfg.publicUrl || ''}/#/partner-status/${a.id}?t=${a.access_token}`;
@@ -143,6 +153,24 @@ function register(app, d) {
       if (!pan.ok) throw bad('Enter a valid owner PAN');
       if (db.prepare('SELECT 1 FROM vehicles WHERE number = ?').get(number)) throw bad('This car is already in the Shubh-Travel fleet');
       if (db.prepare("SELECT 1 FROM partner_apps WHERE kind='fleet' AND ref = ? AND status NOT IN ('rejected')").get(number)) throw bad('An application for this car is already in progress');
+      const dv = f.driver || {};
+      const mode = ['self', 'driver'].includes(dv.mode) ? dv.mode : null;
+      if (!mode) throw bad('Tell us who will drive the car – you or your driver');
+      const dName = mode === 'self' ? name : str(dv.name, 80), dPhone = mode === 'self' ? phone : V.normPhone(dv.phone);
+      if (dName.length < 3) throw bad('Enter the driver’s full name');
+      if (!V.validPhone(dPhone)) throw bad('Enter the driver’s 10-digit mobile number');
+      const ddl = V.validateId('dl', dv.dl);
+      if (!ddl.ok) throw bad(ddl.error || 'Enter the driver’s driving licence number');
+      if (dv.commercialDl !== true) throw bad('The driver needs a commercial licence (LMV Transport with badge)');
+      if (!dv.dlExpiry || isNaN(Date.parse(dv.dlExpiry)) || daysFromNow(dv.dlExpiry) < r.driverDlMinDays) throw bad('The driver’s licence must be valid for at least 6 more months');
+      if (!['have', 'apply'].includes(dv.pcc)) throw bad('Tell us about the driver’s police verification');
+      if (dv.pcc === 'have') {
+        if (!dv.pccDate || isNaN(Date.parse(dv.pccDate))) throw bad('Enter the date on the police verification certificate');
+        const ago = -daysFromNow(dv.pccDate);
+        if (ago < -1) throw bad('The police verification date can’t be in the future');
+        if (ago > r.driverPccMaxDays) throw bad('Police verification must be from the last 6 months – choose “Apply through Shubh-Travel”');
+      }
+      data.driver = { mode, name: dName, phone: dPhone, dl: ddl.normalized, dlMasked: V.maskId('dl', ddl.normalized), dlExpiry: dv.dlExpiry, pcc: dv.pcc, pccDate: dv.pcc === 'have' ? dv.pccDate : null };
       Object.assign(data, { model: f.model, year, km, colour: f.colour, fuel: f.fuel, number, permit: f.permit, insuranceType: f.insuranceType, expiry: f.expiry,
         panMasked: V.maskId('pan', pan.normalized), pan: pan.normalized, gst: str(f.gst, 15).toUpperCase(), cars: Math.min(50, Math.max(1, parseInt(f.cars, 10) || 1)) });
       return { data, ref: number };
@@ -173,7 +201,7 @@ function register(app, d) {
     return {
       id: a.id, kind: a.kind, status: a.status, statusLabel: STATUS_LABELS[a.status] || a.status, name: decPII(a.name_enc),
       stages: r.stages.map(([k, label]) => ({ key: k, label })), rejectReason: a.status === 'rejected' ? a.reject_reason : undefined,
-      docs: [...r.docs, ...(r.extraDocs || [])].map(([k, label]) => ({ key: k, label, uploaded: !!docs[k], required: required(a.kind).includes(k) })),
+      docs: [...r.docs, ...(r.extraDocs || [])].map(([k, label]) => ({ key: k, label, uploaded: !!docs[k], required: reqFor(a).includes(k) })),
       events: db.prepare('SELECT at, status, message FROM partner_events WHERE app_id = ? AND public = 1 ORDER BY id').all(a.id),
       createdAt: a.created_at,
     };
@@ -231,7 +259,8 @@ function register(app, d) {
     const a = auth(req);
     if (!['docs_pending', 'on_hold'].includes(a.status)) throw bad('This application is already submitted');
     const docs = J(a.docs_json, {});
-    const missing = R()[a.kind].docs.filter(([k]) => required(a.kind).includes(k) && !docs[k]).map(([, l]) => l);
+    const need = reqFor(a);
+    const missing = [...R()[a.kind].docs, ...(R()[a.kind].extraDocs || [])].filter(([k]) => need.includes(k) && !docs[k]).map(([, l]) => l);
     if (missing.length) throw bad('Please upload: ' + missing.join(', '));
     setStatus(a.id, 'submitted'); event(a.id, 'submitted', a.status === 'on_hold' ? 'Updated documents submitted' : 'Application submitted with all documents');
     const fresh = get(a.id);
@@ -286,12 +315,19 @@ function register(app, d) {
     }
     const cur = order.indexOf(a.status), next = order.indexOf(to);
     if (next < 1 || (cur >= 0 && next !== cur + 1)) throw bad(`Next stage after "${STATUS_LABELS[a.status] || a.status}" is "${STATUS_LABELS[order[cur + 1]] || order[cur + 1]}"`);
+    // A car never goes past police verification without the driver's certificate on file
+    if (a.kind === 'fleet' && a.status === 'police' && !J(a.docs_json, {}).driver_pcc) throw bad('The driver’s police verification certificate is not uploaded yet – use “Ask for changes” so the partner uploads it');
     if (to === 'approved') {
       const data = J(sec.decrypt(a.data_enc), {});
       if (a.kind === 'fleet') {
         if (db.prepare('SELECT 1 FROM vehicles WHERE number = ?').get(data.number)) throw bad('This car is already in the fleet');
         db.prepare('INSERT INTO vehicles (number, model, color, fuel, year, gps_device_id, active) VALUES (?,?,?,?,?,?,1)')
           .run(data.number, data.model, data.colour, data.fuel, data.year, 'st-' + sec.token(4));
+        // the police-verified driver of this car joins the driver list too
+        const dv = data.driver;
+        if (dv && !db.prepare('SELECT 1 FROM drivers WHERE phone_hash = ?').get(phoneHash(dv.phone))) {
+          db.prepare('INSERT INTO drivers (name, phone_enc, phone_hash, dl_masked, app_id) VALUES (?,?,?,?,?)').run(dv.name, encPII(dv.phone), phoneHash(dv.phone), dv.dlMasked, a.id);
+        }
       } else {
         db.prepare('INSERT INTO drivers (name, phone_enc, phone_hash, dl_masked, app_id) VALUES (?,?,?,?,?)').run(data.name, encPII(data.phone), phoneHash(data.phone), data.dlMasked, a.id);
       }

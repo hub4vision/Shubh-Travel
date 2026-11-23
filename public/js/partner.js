@@ -55,7 +55,21 @@ function formStep(kind, R) {
     <h3 class="mt">Valid until <span class="hint">(insurance, permit, fitness 60+ days; PUC 30+ days)</span></h3><div class="grid g4">
       ${['insurance', 'permit', 'fitness', 'puc'].map((k) => `<label class="f">${k === 'puc' ? 'PUC' : k[0].toUpperCase() + k.slice(1)} <span class="req">*</span><input type="date" name="exp_${k}" required></label>`).join('')}</div>
     <h3 class="mt">Owner KYC</h3><div class="grid g2"><label class="f">Owner PAN <span class="req">*</span><input name="pan" required autocapitalize="characters" maxlength="10" placeholder="ABCDE1234F"></label>
-      <label class="f">GSTIN (if any)<input name="gst" maxlength="15" autocapitalize="characters"></label></div>`;
+      <label class="f">GSTIN (if any)<input name="gst" maxlength="15" autocapitalize="characters"></label></div>
+    <h3 class="mt">Who will drive this car? <span class="req">*</span></h3>
+    <div class="seg p-dmode" role="radiogroup" aria-label="Who will drive"><label><input type="radio" name="dmode" value="self" checked> I will drive it myself</label><label><input type="radio" name="dmode" value="driver"> My driver will drive it</label></div>
+    <div class="grid g2" id="dWho" hidden>
+      <label class="f">Driver’s full name <span class="req">*</span><input name="dname" autocomplete="off"></label>
+      <label class="f">Driver’s mobile <span class="req">*</span><input name="dphone" type="tel" inputmode="numeric" maxlength="14" placeholder="10-digit mobile"></label></div>
+    <div class="grid g2">
+      <label class="f">Driver’s licence number <span class="req">*</span><input name="ddl" required autocapitalize="characters" placeholder="DL-0420110012345"></label>
+      <label class="f">Licence valid until <span class="req">*</span><input type="date" name="ddlExp" required><span class="hint">6+ months from today</span></label></div>
+    <label class="row small consent" style="gap:8px"><input type="checkbox" name="dcommercial" style="width:auto;min-height:auto"> <span>The licence is <b>commercial (LMV Transport with badge)</b> <span class="req">*</span></span></label>
+    <h3 class="mt">Driver police verification <span class="req">*</span></h3>
+    <p class="small muted">Required for every driver – it keeps our passengers safe. Get it from your state police citizen portal / app or the local police station (tenant / employee verification), or let us apply for you.</p>
+    <div class="seg p-dmode" role="radiogroup" aria-label="Police verification"><label><input type="radio" name="pcc" value="have" checked> Driver has a certificate (last 6 months)</label><label><input type="radio" name="pcc" value="apply"> Apply through Shubh-Travel</label></div>
+    <div class="grid g2" id="pccHave"><label class="f">Date on the certificate <span class="req">*</span><input type="date" name="pccDate"><span class="hint">upload it with the documents next</span></label></div>
+    <div class="alert info small" id="pccApply" hidden>We will help the driver apply. The car is activated only after the police verification certificate is uploaded and checked.</div>`;
   const driver = () => `<h3 class="mt">About you</h3><div class="grid g3">
       <label class="f">Date of birth <span class="req">*</span><input type="date" name="dob" required></label>
       <label class="f">Aadhaar number <span class="req">*</span><input name="aadhaar" inputmode="numeric" maxlength="14" required placeholder="1234 5678 9012"></label>
@@ -75,12 +89,21 @@ function formStep(kind, R) {
       <h3 class="mt">Declarations <span class="req">*</span></h3><div class="grid" style="gap:8px">${r.declarations.map(([k, l]) => chk(k, l)).join('')}</div>
       <div class="alert err" id="pErr" hidden></div>
       <button class="btn btn-block">Continue – verify mobile by OTP →</button></form>`;
+  if (kind === 'fleet') {
+    const sync = () => {
+      const pf = $('#pf'), self = pf.dmode.value === 'self', have = pf.pcc.value === 'have';
+      $('#dWho').hidden = self; pf.dname.required = !self; pf.dphone.required = !self;
+      $('#pccHave').hidden = !have; pf.pccDate.required = have; $('#pccApply').hidden = have;
+    };
+    $$('input[name="dmode"], input[name="pcc"]', $('#pf')).forEach((x) => x.addEventListener('change', sync)); sync();
+  }
   $('#pf').onsubmit = async (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
     const box = (n) => !!e.target.querySelector(`[name="${n}"]`)?.checked;
     const form = { ...f, decl: Object.fromEntries($$('[data-decl]', e.target).map((x) => [x.dataset.decl, x.checked])) };
-    if (kind === 'fleet') Object.assign(form, { commercial: box('commercial'), expiry: { insurance: f.exp_insurance, permit: f.exp_permit, fitness: f.exp_fitness, puc: f.exp_puc } });
+    if (kind === 'fleet') Object.assign(form, { commercial: box('commercial'), expiry: { insurance: f.exp_insurance, permit: f.exp_permit, fitness: f.exp_fitness, puc: f.exp_puc },
+      driver: { mode: f.dmode, name: f.dname, phone: f.dphone, dl: f.ddl, dlExpiry: f.ddlExp, commercialDl: box('dcommercial'), pcc: f.pcc, pccDate: f.pccDate } });
     else Object.assign(form, { hindi: box('hindi'), english: box('english'), smartphone: box('smartphone'), hasPcc: box('hasPcc') });
     const err = $('#pErr'); err.hidden = true;
     const btn = $('button', e.target); busy(btn, true, 'Checking…');

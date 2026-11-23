@@ -18,7 +18,7 @@ _Last updated: 23 Nov 2026 · keep this file current after every change (see CLA
 | Accounts | Customer login (fare visible without login, login only to book); encrypted PII (AES-256-GCM); scrypt passwords; **saved ID** on the account (encrypted) so repeat bookings skip it; **no second OTP** for logged-in customers (mobile verified at sign-up) → Trip → Passengers → Contact → Pay | ✅ Live |
 | Owner | Office dashboard: bookings, payments, assign cab, live-link WhatsApp panel, fleet/GPS devices, companies, staff, 2-step login, audit log | ✅ Live |
 | B2B | Company accounts, travel desk, "bill to company", monthly statement, credit limit | ✅ Live |
-| Partners | **Attach your car** (Dzire ≤3 yrs, <1 lakh km, white, commercial plate, permit/insurance/fitness/PUC validity, owner KYC, 12 docs) and **Drive with us** (23–55 yrs, commercial licence 3+ yrs, experience, police/medical, 40-h training, declarations); OTP, encrypted docs, private status page; owner reviews stage by stage, approval adds car to fleet / driver to list | ✅ Built |
+| Partners | **Attach your car** (Dzire ≤3 yrs, <1 lakh km, white, commercial plate, permit/insurance/fitness/PUC validity, owner KYC, driver – owner or hired – with commercial licence and **police verification** (certificate ≤6 months, or apply through us; car can't pass the "Driver police verification" stage without it; driver joins the driver list on approval), 14 docs) and **Drive with us** (23–55 yrs, commercial licence 3+ yrs, experience, police/medical, 40-h training, declarations); OTP, encrypted docs, private status page; owner reviews stage by stage, approval adds car to fleet / driver to list | ✅ Built |
 | Stops | Optional "+ Add a stop on the way" (max 3) for one way / round trip; fare through all stops + ₹100 per stop (10 min wait); fixed route price is a floor | ✅ Built |
 | Passengers | Adults + children (ages 0–11) chosen at search; max 4 incl. children & babies; lead adult 18+ with title & gender; other names optional; shown on fare card, booking, invoice, owner list | ✅ Built |
 | Tracking | GPS (OsmAnd/Traccar), live link per ride (active 20 min before pickup → trip end), sent to customer, company, owner | ✅ Live |
@@ -70,6 +70,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 23 Nov 2026 | Attach your car: "Who will drive this car?" (owner / hired driver), driver licence, **driver police verification** (have certificate ≤6 months or apply through us), new stage "Driver police verification", driver added to the driver list on approval. Form labels: required * and short hints now on the same line as the label (site-wide) |
 | 23 Nov 2026 | Visitor analytics + owner **📊 Visitors** report (views, visitors, time, countries, devices, IPs, recent visits). Office login: icon and heading on one line; login help text and pre-filled username removed from both login pages |
 | 23 Nov 2026 | Airport search (home + Book a Car): pickup and drop shown together in travel order (address ↔ IGI terminal) with one ⇅ Swap button, instead of a separate To/From airport toggle |
 | 23 Nov 2026 | Log in and Office login panels use the same 1160 px column as the header and other pages |

@@ -49,7 +49,10 @@ h3{font-size:1.08rem}
 .btn-sm{padding:7px 14px;min-height:36px;font-size:.9rem;border-radius:8px}
 .btn-block{width:100%}
 .linkbtn{background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit}
-label.f{display:flex;flex-direction:column;gap:5px;font-size:.82rem;font-weight:600;color:var(--mut)}
+label.f{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:5px;row-gap:5px;font-size:.82rem;font-weight:600;color:var(--mut)}
+label.f>:is(input,select,textarea,div,.ac,.inline-actions,.stepper,button,fieldset){flex:1 0 100%;min-width:0}
+.p-dmode{flex-wrap:wrap}.p-dmode label{display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:10px;cursor:pointer;font-size:.9rem}
+.p-dmode input{width:auto;min-height:auto;margin:0}.p-dmode label:has(input:checked){background:var(--p);color:#fff}
 label.f .req{color:var(--err)}
 input,select,textarea{font:inherit;font-size:16px;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fff;color:var(--tx);width:100%;min-height:44px}
 textarea{min-height:70px;resize:vertical}
