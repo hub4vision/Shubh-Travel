@@ -37,12 +37,31 @@ function handleAuth(e, main) {
 }
 
 function renderLogin(main) {
-  main.innerHTML = `<div class="wrap" style="max-width:420px"><form class="card" id="lf"><h2 class="mb">Office login</h2>
-    <label class="f">Username<input id="un" value="owner" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
-    <label class="f">Password<input type="password" id="pw" required autocomplete="current-password"></label>
-    <label class="f" id="cw" hidden>Authenticator code<input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6-digit code"></label>
-    <div class="alert err" id="le" hidden></div><button class="btn btn-block mt">Log in</button>
-    <p class="small muted mt">Owner: username <b>owner</b> with the ADMIN_PASSWORD set on the server. Staff: the username the owner created for you.</p></form></div>`;
+  const biz = (state.config && state.config.business) || {};
+  main.innerHTML = `<section class="auth-page auth-office"><div class="auth-shell">
+    <aside class="auth-brand">
+      <span class="pill">🔒 Shubh-Travel office</span>
+      <h2>Run every trip from one dashboard</h2>
+      <ul class="auth-points">
+        <li><b>📋 Bookings &amp; payments</b><span>Confirm trips, verify UPI payments, issue GST invoices</span></li>
+        <li><b>🚖 Assign cab &amp; driver</b><span>Send the live tracking link to customer and company</span></li>
+        <li><b>🛰️ Live fleet map</b><span>See every Dzire on the map with GPS</span></li>
+        <li><b>🤝 Partners &amp; companies</b><span>Review fleet and driver applications, corporate accounts</span></li>
+      </ul>
+      <img class="auth-car" src="/img/car/dzire-1-s.webp" alt="Shubh-Travel Maruti Suzuki Dzire" loading="lazy">
+    </aside>
+    <div class="auth-main">
+      <div class="auth-lock" aria-hidden="true">🔐</div>
+      <h1 class="auth-title">Office login</h1><p class="muted mb">For the owner and office staff only.</p>
+      <form class="card auth-card" id="lf">
+        <label class="f">Username<input id="un" value="owner" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+        <label class="f">Password<input type="password" id="pw" required autocomplete="current-password"></label>
+        <label class="f" id="cw" hidden>Authenticator code<input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6-digit code"></label>
+        <div class="alert err" id="le" hidden></div><button class="btn btn-block mt">Log in</button>
+      </form>
+      <p class="small muted mt">Owner: username <b>owner</b> with the password set on the server. Staff: the username the owner created for you. Turn on 2-step login under Security after you sign in.</p>
+      <p class="small muted">🛡️ Every login is recorded in the audit log.${biz.phone ? ` Locked out? Call <a href="tel:${esc(biz.phone)}">${esc(biz.phone)}</a>.` : ''}</p>
+    </div></div></section>`;
   $('#lf').onsubmit = async (e) => {
     e.preventDefault();
     const btn = $('button', e.target); busy(btn, true);

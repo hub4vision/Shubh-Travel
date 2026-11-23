@@ -68,6 +68,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 23 Nov 2026 | Office login (#/admin) redesigned: dark gradient background, split panel with dashboard highlights and car photo, lock icon, audit-log note |
 | 23 Nov 2026 | Home "Why ride with Shubh-Travel" cards: icon in a coloured tile above the heading, headings and text aligned across cards, hover lift |
 | 23 Nov 2026 | Own domain live: **www.shubh-travel.com** (bought on Hostinger; DNS A @ → 216.24.57.1, CNAME www → shubh-travel.onrender.com; Render custom domain + free HTTPS). shubh-travel.com and onrender.com pages redirect (301) to www; canonical, sitemap, robots, SEO pages and SMS/WhatsApp links use www |
 | 23 Nov 2026 | GitHub repository made private; Render GitHub App installed (Shubh-Travel only) and GitHub added as Git Deployment Credential in Render (first two auto-deploys failed to clone until then); deploy of 5d6cac7 from the private repo succeeded |
