@@ -167,12 +167,13 @@ function bindSteppers(root, onChange) {
 function airportFields(rc) {
   const ap = rc.airport, to = bk.airportDir === 'to', key = to ? 'from' : 'to';
   const bands = ap.slabs.map((x, i) => `${i ? `${ap.slabs[i - 1].upToKm}–` : 'up to '}${x.upToKm} km <b>${inr(x.price)}</b>`).join(' · ');
-  return `<div class="grid g2">
-      <div class="f"><span>Trip</span><div class="seg" role="group" aria-label="Airport direction"><button type="button" data-adir="to" class="${to ? 'on' : ''}">🛫 To airport</button><button type="button" data-adir="from" class="${to ? '' : 'on'}">🛬 From airport</button></div></div>
-      <label class="f">Terminal <span class="hint">IGI Airport, New Delhi</span><select id="term">${ap.terminals.map((t) => `<option value="${t.key}" ${bk.terminal === t.key ? 'selected' : ''}>${esc(t.name)} – ${esc(t.note)}</option>`).join('')}</select></label></div>
-    <label class="f">${to ? 'Pickup address' : 'Drop address'} <span class="hint">Delhi NCR</span>
+  const term = `<label class="f">${to ? '✈️ Drop' : '✈️ Pickup'} · IGI Airport terminal <span class="hint">New Delhi</span><select id="term">${ap.terminals.map((t) => `<option value="${t.key}" ${bk.terminal === t.key ? 'selected' : ''}>${esc(t.name)} – ${esc(t.note)}</option>`).join('')}</select></label>`;
+  const addr = `<label class="f">${to ? '🛫 Pickup address' : '🛬 Drop address'} <span class="hint">Delhi NCR</span>
       <div class="ac"><input id="${key}" autocomplete="off" placeholder="e.g. Noida Sector 62, Gurugram Cyber City" value="${esc(bk[key]?.name || '')}"></div>
-      <span class="inline-actions">${to ? '<button type="button" id="gps">◎ Use my location</button>' : ''}<button type="button" data-pick="${key}">📌 Pick on map</button></span></label>
+      <span class="inline-actions">${to ? '<button type="button" id="gps">◎ Use my location</button>' : ''}<button type="button" data-pick="${key}">📌 Pick on map</button></span></label>`;
+  const swap = '<button type="button" class="swap-air" id="airSwap" aria-label="Swap pickup and drop">⇅ Swap pickup / drop</button>';
+  // Pickup first, then drop – in travel order; one tap on Swap reverses the direction
+  return `${to ? addr + swap + term : term + swap + addr}
     <label class="f">Flight number <span class="hint">${to ? 'optional' : `we track your flight – ${ap.freeWaitPickupMin} min free waiting after the pickup time`}</span><input id="flight" maxlength="9" autocomplete="off" placeholder="e.g. AI 101 or 6E 2134" value="${esc(bk.flight || '')}"></label>
     <div class="alert info small">Fixed airport fare, GST and airport entry/parking included: ${bands} · beyond ${ap.slabs[ap.slabs.length - 1].upToKm} km +${inr(ap.extraPerKm)}/km.${to ? '' : ' Set the pickup time to your landing time.'}</div>`;
 }
@@ -235,12 +236,11 @@ function stepTrip(el) {
     if (was === 'airport' && bk.tripType !== 'airport' && bk.quote?.fare?.airport) { bk.from = bk.from || bk.quote.from; bk.to = bk.to || bk.quote.to; }
     saveDraft(); stepTrip(el); requote();
   });
-  $$('[data-adir]', el).forEach((b) => b.onclick = () => {
-    if (b.dataset.adir === bk.airportDir) return;
-    bk.airportDir = b.dataset.adir;
+  if ($('#airSwap')) $('#airSwap').onclick = () => {
+    bk.airportDir = bk.airportDir === 'to' ? 'from' : 'to';
     if (bk.airportDir === 'from') { bk.to = bk.from; bk.from = null; } else { bk.from = bk.to; bk.to = null; }
     saveDraft(); stepTrip(el); requote();
-  });
+  };
   $$('[data-cage]', el).forEach((s) => s.onchange = () => { bk.childAges[+s.dataset.cage] = s.value === '' ? '' : +s.value; syncPax(); saveDraft(); drawCarResult(); });
   if ($('#term')) $('#term').onchange = (e) => { bk.terminal = e.target.value; saveDraft(); requote(); };
   if ($('#flight')) $('#flight').onchange = (e) => { bk.flight = e.target.value.trim(); saveDraft(); requote(); };

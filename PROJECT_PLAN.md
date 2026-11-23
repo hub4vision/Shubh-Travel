@@ -68,6 +68,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 23 Nov 2026 | Airport search (home + Book a Car): pickup and drop shown together in travel order (address ↔ IGI terminal) with one ⇅ Swap button, instead of a separate To/From airport toggle |
 | 23 Nov 2026 | Log in and Office login panels use the same 1160 px column as the header and other pages |
 | 23 Nov 2026 | Route photo gallery: chosen photo shows full size (the car badge picture no longer stretches over it). Server binds explicitly to 0.0.0.0 (a Render deploy had timed out on its port scan) |
 | 23 Nov 2026 | Office login (#/admin) redesigned: dark gradient background, split panel with dashboard highlights and car photo, lock icon, audit-log note |

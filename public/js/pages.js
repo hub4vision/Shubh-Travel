@@ -95,12 +95,12 @@ export function renderHome(main) {
       <h3 class="mb">Get your car fare</h3>
       <div class="seg qtabs mb" role="group" aria-label="Trip type"><button type="button" data-qt="oneway" class="on">One way</button><button type="button" data-qt="roundtrip">Round trip</button><button type="button" data-qt="airport">✈️ Airport</button><button type="button" data-qt="rental">Hourly</button></div>
       <div class="grid">
-        <div class="f" data-only="airport" hidden><div class="seg" role="group" aria-label="Airport direction"><button type="button" data-qdir="to" class="on">🛫 To airport</button><button type="button" data-qdir="from">🛬 From airport</button></div></div>
         <label class="f"><span id="qfl">Pickup</span><div class="ac"><input id="qf" autocomplete="off" placeholder="Area, landmark or address…"></div></label>
         <label class="f" data-hide="airport rental">Drop<div class="ac"><input id="qt" autocomplete="off" placeholder="Where to? e.g. Agra, Gurugram"></div></label>
         <div class="stops" data-hide="airport rental" id="qstops"></div>
         <button type="button" class="linkbtn small" data-hide="airport rental" id="qaddstop" style="justify-self:start">+ Add a stop on the way</button>
-        <label class="f" data-only="airport" hidden>Terminal<select id="qterm">${c.rateCard.airport.terminals.map((t) => `<option value="${t.key}">${esc(t.name)} – ${esc(t.note)}</option>`).join('')}</select></label>
+        <button type="button" class="swap-air" data-only="airport" hidden id="qswap" aria-label="Swap pickup and drop">⇅ Swap pickup / drop</button>
+        <label class="f" data-only="airport" hidden id="qtermL"><span id="qtl">Drop · IGI Airport terminal</span><select id="qterm">${c.rateCard.airport.terminals.map((t) => `<option value="${t.key}">${esc(t.name)} – ${esc(t.note)}</option>`).join('')}</select></label>
         <label class="f" data-only="rental" hidden>Package<select id="qpkg">${c.rateCard.rentalPackages.map((p) => `<option value="${p.key}" ${p.key === '8h80' ? 'selected' : ''}>${p.hours} hrs / ${p.km} km – ${inr(p.price)}</option>`).join('')}</select></label>
         <div class="f"><span>Pickup date & time (IST)</span><div id="qw"></div></div>
         <div class="grid g2 qpax"><label class="f">Adults <span class="hint">12+ yrs</span><select id="qad">${[1, 2, 3, 4].map((n) => `<option>${n}</option>`).join('')}</select></label>
@@ -163,11 +163,15 @@ export function renderHome(main) {
     form.querySelectorAll('[data-qdir]').forEach((b) => b.classList.toggle('on', b.dataset.qdir === q.dir));
     form.querySelectorAll('[data-only]').forEach((x) => { x.hidden = x.dataset.only !== q.tt; });
     form.querySelectorAll('[data-hide]').forEach((x) => { x.hidden = x.dataset.hide.split(' ').includes(q.tt); });
-    $('#qfl').textContent = q.tt === 'airport' ? (q.dir === 'to' ? 'Pickup address' : 'Drop address') : 'Pickup';
+    $('#qfl').textContent = q.tt === 'airport' ? (q.dir === 'to' ? '🛫 Pickup address' : '🛬 Drop address') : 'Pickup';
+    // Airport: pickup and drop together in travel order – address → terminal (to airport) or terminal → address (from airport)
+    const fl = $('#qf').closest('label');
+    if (q.dir === 'to') fl.after($('#qswap'), $('#qtermL')); else fl.before($('#qtermL'), $('#qswap'));
+    $('#qtl').textContent = q.dir === 'to' ? '✈️ Drop · IGI Airport terminal' : '✈️ Pickup · IGI Airport terminal';
   };
   form.addEventListener('click', (e) => {
     const t = e.target.closest('[data-qt]'); if (t) { q.tt = t.dataset.qt; show(); return; }
-    const d = e.target.closest('[data-qdir]'); if (d) { q.dir = d.dataset.qdir; show(); }
+    if (e.target.closest('#qswap')) { q.dir = q.dir === 'to' ? 'from' : 'to'; show(); }
   });
   const ageSel = (i) => `<label class="f">Child ${i + 1} age<select data-qage="${i}"><option value="">Age</option>${Array.from({ length: CHILD_MAX_AGE + 1 }, (_, a) => `<option value="${a}">${a === 0 ? 'Under 1' : `${a} yr${a > 1 ? 's' : ''}`}</option>`).join('')}</select></label>`;
   const paxChange = () => {
