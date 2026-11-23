@@ -34,12 +34,12 @@ async function openGallery(routeKey) {
   dlg.innerHTML = `<div class="gal-box">
     <div class="gal-head"><div><div class="small muted">Delhi NCR → ${esc(r.to)} · ~${r.km} km · one way</div><b>${esc(r.to)} by Dzire · ${inr(r.price)}</b> <span class="small muted">incl. GST</span></div>
       <div class="row"><a class="btn btn-sm" href="#/book?route=${esc(r.key)}" data-galclose>Book now →</a><button type="button" class="gal-x" data-galclose aria-label="Close">✕</button></div></div>
-    <div class="gal-main"><button type="button" class="gal-arrow l" data-gstep="-1" aria-label="Previous photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><img alt=""><span class="gal-car"><img src="/img/car/dzire-1-s.webp" alt="">AC Dzire · GPS · Dashcam · 4 seats</span><button type="button" class="gal-arrow r" data-gstep="1" aria-label="Next photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+    <div class="gal-main"><button type="button" class="gal-arrow l" data-gstep="-1" aria-label="Previous photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><img class="gal-photo" alt=""><span class="gal-car"><img src="/img/car/dzire-1-s.webp" alt="">AC Dzire · GPS · Dashcam · 4 seats</span><button type="button" class="gal-arrow r" data-gstep="1" aria-label="Next photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
     <div class="gal-cap"></div>
     <div class="gal-thumbs">${ph.map((p, n) => `<button type="button" data-gi="${n}" aria-label="${esc(p.caption)}"><img src="/img/routes/${esc(p.file.replace('.webp', '-s.webp'))}" alt="" loading="lazy"></button>`).join('')}</div></div>`;
   const show = (n) => {
     i = (n + ph.length) % ph.length; const p = ph[i];
-    dlg.querySelector('.gal-main img').src = '/img/routes/' + p.file; dlg.querySelector('.gal-main img').alt = p.caption;
+    const im = dlg.querySelector('.gal-photo'); im.src = '/img/routes/' + p.file; im.alt = p.caption;
     dlg.querySelector('.gal-cap').innerHTML = `<b>${esc(p.caption)}</b> <span class="small muted">· ${i + 1}/${ph.length} · Shubh-Travel · <a class="credit-link" href="#/credits" data-galclose>ⓘ Photo credit</a></span>`;
     dlg.querySelectorAll('[data-gi]').forEach((b) => b.classList.toggle('on', +b.dataset.gi === i));
   };

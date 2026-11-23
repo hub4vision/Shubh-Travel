@@ -1369,8 +1369,8 @@ if (require.main === module) {
   // Every minute: send live tracking links for rides whose pickup is within the next 20 minutes
   setInterval(() => { try { dispatchLiveLinks(); } catch (e) { console.error('Live link dispatcher', e.message); } }, 60000).unref();
   setTimeout(() => { try { dispatchLiveLinks(); } catch (e) { console.error(e.message); } }, 5000).unref();
-  app.listen(cfg.port, () => {
-    console.log(`Shubh-Travel running on http://localhost:${cfg.port}`);
+  app.listen(cfg.port, process.env.HOST || '0.0.0.0', () => {
+    console.log(`Shubh-Travel running on port ${cfg.port}`);
     if (cfg.adminPassword === 'admin123') console.warn('WARNING: default admin password in use – set ADMIN_PASSWORD in .env');
   });
 }

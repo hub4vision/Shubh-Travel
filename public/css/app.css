@@ -367,7 +367,8 @@ dialog .dlg-b{padding:18px;max-height:75vh;overflow:auto}
 .gal-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
 .gal-x{border:0;background:#f1f0fb;border-radius:50%;width:36px;height:36px;font-size:1rem;cursor:pointer}
 .gal-main{position:relative;border-radius:12px;overflow:hidden;background:#111;height:min(62vh,600px)}
-.gal-main img{width:100%;height:100%;object-fit:contain;display:block}
+.gal-main .gal-photo{width:100%;height:100%;object-fit:contain;display:block}
+.gal-main .gal-car img{width:44px;height:30px;object-fit:cover;border-radius:6px;display:block}
 .gal-car{position:absolute;left:10px;bottom:10px;background:#fffffff0;color:var(--tx);font-size:.8rem;font-weight:600;padding:5px 10px;border-radius:999px}
 .gal-arrow{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;padding:0;display:grid;place-items:center;border-radius:50%;border:0;background:#fffffff0;box-shadow:0 2px 8px #0004;cursor:pointer;color:var(--p)}
 .gal-arrow:hover,.routes-nav:hover{background:var(--p);color:#fff}
