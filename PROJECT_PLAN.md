@@ -3,7 +3,7 @@
 _Last updated: 23 Nov 2026 · keep this file current after every change (see CLAUDE.md)._
 
 **What it is:** Shubh-Travel (brand of **Shubh Collection**, GSTIN 09DHZPS2415A1Z2, Greater Noida West, UP) – online booking for GPS-tracked commercial Maruti Suzuki Dzire cabs in Delhi NCR. Browser site + installable app (PWA).
-**Live:** https://shubh-travel.onrender.com · **Repo:** https://github.com/hub4vision/Shubh-Travel (private) · **Owner phone:** +91-9599054417
+**Live:** https://www.shubh-travel.com (Render; shubh-travel.com and the old shubh-travel.onrender.com redirect there) · **Repo:** https://github.com/hub4vision/Shubh-Travel (private) · **Owner phone:** +91-9599054417
 **Private logins/URLs:** `docs/ACCESS.md` (git-ignored, never commit).
 
 ## 1. Status – what is live
@@ -34,7 +34,9 @@ _Last updated: 23 Nov 2026 · keep this file current after every change (see CLA
 - [ ] Test ₹1 to **shubhcollection@axi** (handle may be wrong – Axis handles are @axl/@axisbank/@okaxis). Paytm QR already verified with a real ₹1.
 - [ ] CA to confirm GST for corporate monthly hire: 5% (reverse charge, client pays) vs 18% with ITC. Site/app invoices currently 5% forward charge.
 - [ ] Own photos of our cabs (yellow plate) – replace free-licence photos.
-- [ ] **Move to Hostinger (chosen 23 Nov 2026):** owner buys VPS KVM 1 (India, Ubuntu 24.04) + domain shubh-travel.com, adds the deploy SSH key; then Claude runs `scripts/deploy/setup-vps.sh` – see `HOSTING.md`. Fixes the Render free-plan data wipe.
+- [ ] Submit https://www.shubh-travel.com/sitemap.xml in Google Search Console + Bing Webmaster Tools (owner signs in).
+- [ ] Business email info@shubh-travel.com (Hostinger email, free offer) – then connect SMTP for OTP/receipts.
+- [ ] **Move to Hostinger VPS (domain already on Hostinger, 23 Nov 2026):** owner buys VPS KVM 1 (India, Ubuntu 24.04) + domain shubh-travel.com, adds the deploy SSH key; then Claude runs `scripts/deploy/setup-vps.sh` – see `HOSTING.md`. Fixes the Render free-plan data wipe.
 - [x] GitHub repo made **private** (23 Nov 2026); Render pulls it via the Render GitHub App (access to Shubh-Travel only) + the owner's GitHub deploy credential in Render account settings.
 - [ ] set real SMTP (email OTP/receipts) and Meta WhatsApp tokens.
 - [ ] Udyam (MSME) registration – helps the 45-day payment rule with corporates.
@@ -66,6 +68,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 23 Nov 2026 | Own domain live: **www.shubh-travel.com** (bought on Hostinger; DNS A @ → 216.24.57.1, CNAME www → shubh-travel.onrender.com; Render custom domain + free HTTPS). shubh-travel.com and onrender.com pages redirect (301) to www; canonical, sitemap, robots, SEO pages and SMS/WhatsApp links use www |
 | 23 Nov 2026 | GitHub repository made private; Render GitHub App installed (Shubh-Travel only) and GitHub added as Git Deployment Credential in Render (first two auto-deploys failed to clone until then); deploy of 5d6cac7 from the private repo succeeded |
 | 23 Nov 2026 | Review pass: business-scenario test (118 checks, every trip type) + one-command regression (12 suites, 361 checks); fare-rule errors return clear messages; performance (gzip, 7-day image cache, WebP photos with small versions, instant place search with 79 built-in places); SEO (20 landing pages for airport/outstation/rental/routes/partners with JSON-LD, sitemap.xml, robots.txt, keywords); security (dependency fix, 0 vulnerabilities); code protection (minified bundle only in production, readable source hidden, proprietary LICENSE) |
 | 23 Nov 2026 | Optional stops (up to 3) on one-way and round trips: route + km through every stop, ₹100 per stop (10 min wait), never cheaper than the direct fixed route price; on home search, booking, map, fare, booking page, invoice, owner list and live tracking |

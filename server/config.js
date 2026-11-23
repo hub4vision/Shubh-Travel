@@ -22,8 +22,10 @@ module.exports = {
   gpsDeviceKey: env.GPS_DEVICE_KEY || 'gps-demo-key',
   osrmUrl: env.OSRM_URL || 'https://router.project-osrm.org',
   nominatimUrl: env.NOMINATIM_URL || 'https://nominatim.openstreetmap.org',
-  // Public address used in links sent by SMS/WhatsApp (Render sets RENDER_EXTERNAL_URL automatically)
-  publicUrl: (env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || '').replace(/\/$/, ''),
+  // Public address used in links sent by SMS/WhatsApp, sitemap and SEO pages. On Render it is the own domain.
+  publicUrl: (env.PUBLIC_URL || (env.RENDER ? 'https://www.shubh-travel.com' : env.RENDER_EXTERNAL_URL) || '').replace(/\/$/, ''),
+  // Old host names whose pages are sent (301) to publicUrl; /api and /gps keep working there for devices and tools
+  redirectHosts: (env.REDIRECT_HOSTS ?? (env.RENDER ? 'shubh-travel.onrender.com' : '')).split(',').map((h) => h.trim()).filter(Boolean),
   // Live tracking share link: active from this many minutes before pickup until the trip ends
   liveLeadMin: Number(env.LIVE_LINK_LEAD_MIN || 20),
   // Owner's mobile/email that also receive every live tracking link (defaults: business phone/email)

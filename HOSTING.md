@@ -35,6 +35,7 @@ Delete any old A/CNAME records for @ and www (parking page). DNS usually works w
 Then Claude runs `certbot` for free HTTPS (auto-renews) and checks https://shubh-travel.com.
 
 ## Part E – after go-live
+_Done on Render 23 Nov 2026: domain live as www.shubh-travel.com, canonical + PUBLIC_URL default switched. On the VPS set `PUBLIC_URL=https://www.shubh-travel.com` and `REDIRECT_HOSTS=` (empty)._
 - Change the canonical link in `public/index.html` from `https://shubh-travel.onrender.com/` to `https://shubh-travel.com/`, set `PUBLIC_URL=https://shubh-travel.com` (sitemap, SEO pages, live links), and submit `https://shubh-travel.com/sitemap.xml` in Google Search Console and Bing Webmaster Tools.
 - Old Render address: keep it for a few days showing a "moved to shubh-travel.com" notice, then delete the Render service.
 - Owner logs in at https://shubh-travel.com/#/admin with the new password and sets up 2-step login.

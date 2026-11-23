@@ -1,6 +1,6 @@
 # Shubh-Travel – working notes for Claude
 
-Cab booking site for Shubh Collection (brand Shubh-Travel), Delhi NCR. Live: https://shubh-travel.onrender.com
+Cab booking site for Shubh Collection (brand Shubh-Travel), Delhi NCR. Live: https://www.shubh-travel.com (Render custom domain; shubh-travel.com and shubh-travel.onrender.com redirect there, except `/api` and `/gps` which still answer on onrender.com)
 
 ## Always
 - **Update `PROJECT_PLAN.md`** (status table, open items, change log) after every change you ship.

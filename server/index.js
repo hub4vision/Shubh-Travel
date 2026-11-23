@@ -14,6 +14,12 @@ const { sendOtp, sendSms, sendEmail, sendWhatsApp, sendToPhone, whatsappMode } =
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
+app.use((req, res, next) => {
+  if (cfg.publicUrl && cfg.redirectHosts.includes(req.hostname) && (req.method === 'GET' || req.method === 'HEAD') && !/^\/(api|gps)\//.test(req.path)) {
+    return res.redirect(301, cfg.publicUrl + req.originalUrl);
+  }
+  next();
+});
 app.use(require('compression')({ threshold: 1024 }));   // gzip text responses (HTML, JS, CSS, JSON)
 app.use(express.json({ limit: '4mb' }));
 // Content-Security-Policy: scripts only from this site + the SRI-pinned Leaflet on unpkg; no inline scripts.
