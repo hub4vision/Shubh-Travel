@@ -23,12 +23,13 @@ export function renderAdmin(main, params) {
       <button data-t="fleet" class="${tab === 'fleet' ? 'on' : ''}">Fleet & GPS</button>
       <button data-t="companies" class="${tab === 'companies' ? 'on' : ''}">Companies (B2B)</button>
       <button data-t="partners" class="${tab === 'partners' ? 'on' : ''}">Partners & drivers</button>
+      ${isOwner() ? `<button data-t="visitors" class="${tab === 'visitors' ? 'on' : ''}">📊 Visitors</button>` : ''}
       <button data-t="security" class="${tab === 'security' ? 'on' : ''}">${isOwner() ? 'Staff & security' : 'My account'}</button>
     </div><div id="tabBody"></div></div>`;
   $('#logout').onclick = () => { store.del('adminToken'); store.del('adminUser'); renderAdmin(main, params); };
   $$('[data-t]').forEach((b) => b.onclick = () => { location.hash = `#/admin?tab=${b.dataset.t}`; });
   loadStats();
-  ({ bookings: tabBookings, track: tabTrack, fleet: tabFleet, companies: tabCompanies, partners: tabPartners, security: tabSecurity }[tab] || tabBookings)($('#tabBody'), params);
+  ({ bookings: tabBookings, track: tabTrack, fleet: tabFleet, companies: tabCompanies, partners: tabPartners, visitors: tabVisitors, security: tabSecurity }[tab] || tabBookings)($('#tabBody'), params);
 }
 
 function handleAuth(e, main) {
@@ -37,7 +38,6 @@ function handleAuth(e, main) {
 }
 
 function renderLogin(main) {
-  const biz = (state.config && state.config.business) || {};
   main.innerHTML = `<section class="auth-page auth-office"><div class="auth-shell">
     <aside class="auth-brand">
       <span class="pill">🔒 Shubh-Travel office</span>
@@ -51,16 +51,13 @@ function renderLogin(main) {
       <img class="auth-car" src="/img/car/dzire-1-s.webp" alt="Shubh-Travel Maruti Suzuki Dzire" loading="lazy">
     </aside>
     <div class="auth-main">
-      <div class="auth-lock" aria-hidden="true">🔐</div>
-      <h1 class="auth-title">Office login</h1><p class="muted mb">For the owner and office staff only.</p>
+      <div class="auth-head"><span class="auth-lock" aria-hidden="true">🔐</span><h1 class="auth-title">Office login</h1></div><p class="muted mb">For the owner and office staff only.</p>
       <form class="card auth-card" id="lf">
-        <label class="f">Username<input id="un" value="owner" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+        <label class="f">Username<input id="un" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
         <label class="f">Password<input type="password" id="pw" required autocomplete="current-password"></label>
         <label class="f" id="cw" hidden>Authenticator code<input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6-digit code"></label>
         <div class="alert err" id="le" hidden></div><button class="btn btn-block mt">Log in</button>
       </form>
-      <p class="small muted mt">Owner: username <b>owner</b> with the password set on the server. Staff: the username the owner created for you. Turn on 2-step login under Security after you sign in.</p>
-      <p class="small muted">🛡️ Every login is recorded in the audit log.${biz.phone ? ` Locked out? Call <a href="tel:${esc(biz.phone)}">${esc(biz.phone)}</a>.` : ''}</p>
     </div></div></section>`;
   $('#lf').onsubmit = async (e) => {
     e.preventDefault();
@@ -276,6 +273,49 @@ async function tabFleet(el) {
 }
 
 // ---------- staff & security ----------
+// ---------- Visitors (owner only): views, visitors, time on site, countries, devices, IPs ----------
+const dur = (ms) => { const s = Math.round((ms || 0) / 1000); if (s < 60) return `${s}s`; const m = Math.floor(s / 60); if (m < 60) return `${m}m ${s % 60}s`; return `${Math.floor(m / 60)}h ${m % 60}m`; };
+const istDT = (ts) => (ts ? new Date(ts.replace(' ', 'T') + 'Z').toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+async function tabVisitors(el, params) {
+  if (!isOwner()) { el.innerHTML = '<div class="alert err">Only the owner can see visitor reports.</div>'; return; }
+  const days = +(params.get('days') || 7);
+  el.innerHTML = '<p class="muted">Loading visitor report…</p>';
+  let r;
+  try { r = await api(`/api/admin/analytics?days=${days}`, { admin: true }); } catch (e) { if (!handleAuth(e)) el.innerHTML = `<div class="alert err">${esc(e.message)}</div>`; return; }
+  const t = r.totals;
+  const tile = (label, val, sub = '') => `<div class="vstat"><span>${label}</span><b>${val}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  const max = Math.max(1, ...r.byDay.map((d) => d.views));
+  const hmax = Math.max(1, ...r.byHour.map((d) => d.views));
+  const hours = Array.from({ length: 24 }, (_, h) => r.byHour.find((x) => x.h === h)?.views || 0);
+  const table = (title, rows, head = 'Name') => `<div class="card"><h3 class="mb">${title}</h3>${rows.length ? `<table class="vtable"><thead><tr><th>${head}</th><th>Views</th><th>Visitors</th><th>Time</th></tr></thead><tbody>
+      ${rows.map((x) => `<tr><td>${esc(String(x.k))}</td><td>${x.views}</td><td>${x.visitors}</td><td>${dur(x.time)}</td></tr>`).join('')}</tbody></table>` : '<p class="small muted">No data yet.</p>'}</div>`;
+  el.innerHTML = `<div class="row between mb mt" style="flex-wrap:wrap;gap:8px"><h2>Website visitors</h2>
+      <div class="seg" role="group" aria-label="Period">${[[1, 'Today'], [7, '7 days'], [30, '30 days'], [90, '90 days'], [180, '180 days']].map(([d, l]) => `<button type="button" data-vdays="${d}" class="${d === days ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+    <div class="vstats">
+      ${tile('Visitors', t.visitors.toLocaleString('en-IN'), `${(t.newVisitors || 0).toLocaleString('en-IN')} new`)}
+      ${tile('Page views', t.views.toLocaleString('en-IN'), `${(t.views / Math.max(1, t.sessions)).toFixed(1)} per visit`)}
+      ${tile('Visits (sessions)', t.sessions.toLocaleString('en-IN'))}
+      ${tile('Avg. time per visit', dur(t.avgSession), `${dur(t.avgView)} per page`)}
+      ${tile('Total time on site', dur(t.time))}
+      ${tile('Bounce rate', `${t.bounceRate}%`, 'left after 1 page')}
+      ${tile('Live now', `<span class="vlive"></span>${t.liveNow}`, 'last 5 minutes')}
+      ${tile('Bots skipped', t.bots.toLocaleString('en-IN'), `all-time views ${t.allTime.toLocaleString('en-IN')}`)}
+    </div>
+    <div class="card mt"><h3 class="mb">Views per day <span class="small muted">(IST)</span></h3>
+      ${r.byDay.length ? `<div class="vbars">${r.byDay.map((d) => `<div class="vbar" title="${esc(d.day)}: ${d.views} views, ${d.visitors} visitors, ${dur(d.time)}"><i style="height:${Math.max(3, (d.views / max) * 100)}%"></i><b>${d.views}</b><span>${esc(d.day.slice(5))}</span></div>`).join('')}</div>` : '<p class="small muted">No visits in this period yet.</p>'}</div>
+    <div class="card mt"><h3 class="mb">Busy hours <span class="small muted">(IST, page views)</span></h3>
+      <div class="vbars vhours">${hours.map((v, h) => `<div class="vbar" title="${h}:00–${h + 1}:00 · ${v} views"><i style="height:${Math.max(2, (v / hmax) * 100)}%"></i><span>${h}</span></div>`).join('')}</div></div>
+    <div class="grid g2 mt">${table('🌍 Countries', r.countries, 'Country')}${table('📄 Top pages', r.pages, 'Page')}</div>
+    <div class="grid g3 mt">${table('📱 Devices', r.devices, 'Device')}${table('🌐 Browsers', r.browsers, 'Browser')}${table('💻 Systems', r.os, 'OS')}</div>
+    <div class="grid g2 mt">${table('🔗 Came from', r.referrers, 'Website')}
+      <div class="card"><h3 class="mb">🖧 Top IP addresses</h3>${r.ips.length ? `<div class="vscroll"><table class="vtable"><thead><tr><th>IP</th><th>Country</th><th>Views</th><th>Visits</th><th>Time</th><th>Last seen</th></tr></thead><tbody>
+        ${r.ips.map((x) => `<tr><td class="mono">${esc(x.ip || '-')}</td><td>${esc(x.country || '')}</td><td>${x.views}</td><td>${x.sessions}</td><td>${dur(x.time)}</td><td>${esc(istDT(x.last))}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small muted">No data yet.</p>'}</div></div>
+    <div class="card mt"><h3 class="mb">🕒 Recent visits <span class="small muted">(latest 100)</span></h3>${r.sessions.length ? `<div class="vscroll"><table class="vtable vwide"><thead><tr><th>Start (IST)</th><th>IP</th><th>Country</th><th>Device</th><th>Pages</th><th>Time</th><th>Path</th><th>From</th></tr></thead><tbody>
+      ${r.sessions.map((x) => `<tr><td>${esc(istDT(x.start))}${x.first ? ' <span class="badge ok">new</span>' : ''}</td><td class="mono">${esc(x.ip || '-')}</td><td>${esc(x.country || '')}</td><td>${esc(`${x.device} · ${x.browser} · ${x.os}`)}</td><td>${x.views}</td><td>${dur(x.time)}</td><td class="small">${esc(x.paths || '')}</td><td>${esc(x.ref || 'Direct')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small muted">No visits yet.</p>'}</div>
+    <p class="small muted mt">Counted on our own server – no Google Analytics or other tracker. Office staff browsing while logged in, and bots/crawlers, are not counted. Time is counted only while the page is on screen. Country comes from the network or the visitor's time zone. Data is kept ${r.keepDays} days.${location.hostname.endsWith('onrender.com') || location.hostname.includes('shubh-travel.com') ? ' Note: on the current free Render plan the database (and this report) resets on every new deploy.' : ''}</p>`;
+  $$('[data-vdays]', el).forEach((b) => b.onclick = () => { location.hash = `#/admin?tab=visitors&days=${b.dataset.vdays}`; });
+}
+
 async function tabSecurity(el) {
   el.innerHTML = `<div class="grid g2">
       <div class="card" id="mfa"><h3 class="mb">2-step login</h3><span class="spinner"></span></div>

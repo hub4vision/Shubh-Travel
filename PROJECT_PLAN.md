@@ -27,6 +27,7 @@ _Last updated: 23 Nov 2026 · keep this file current after every change (see CLA
 | Help chat | Automatic answers from site data (English, Hinglish, Hindi words); **voice questions** 🎤 (English / हिं) with spoken answers; 📞 Call button and call offer when it can't answer | ✅ Live |
 | Website | Home fare form with tabs (One way · Round trip · Airport · Hourly); on phones the form sits higher and floating buttons don't cover it; login page explains why; helpful 404 | ✅ Live |
 | Website | Popular route photo slider + gallery (free-licence photos), included/excluded box, floating Call/WhatsApp, automatic help chat, real Dzire photos (2026 model main photo, new-model gallery, commercial taxi), centred header | ✅ Live |
+| Analytics | Own visitor tracking (no Google Analytics): page views, visitors (new/returning), visits, time on site (visible time), bounce, live now, by day/hour, countries, pages, devices, browsers, systems, referrers, IP addresses, recent visits with path. Owner-only **📊 Visitors** tab in #/admin; office staff and bots not counted; secret links cut from paths; kept 180 days | ✅ Built |
 | Docs | Corporate contract draft (Claude Doc), project & security report artifact | ✅ Draft |
 
 ## 2. Open items (need the owner)
@@ -38,6 +39,7 @@ _Last updated: 23 Nov 2026 · keep this file current after every change (see CLA
 - [ ] Business email info@shubh-travel.com (Hostinger email, free offer) – then connect SMTP for OTP/receipts.
 - [ ] **Move to Hostinger VPS (domain already on Hostinger, 23 Nov 2026):** owner buys VPS KVM 1 (India, Ubuntu 24.04) + domain shubh-travel.com, adds the deploy SSH key; then Claude runs `scripts/deploy/setup-vps.sh` – see `HOSTING.md`. Fixes the Render free-plan data wipe.
 - [x] GitHub repo made **private** (23 Nov 2026); Render pulls it via the Render GitHub App (access to Shubh-Travel only) + the owner's GitHub deploy credential in Render account settings.
+- [ ] Privacy policy must mention visitor analytics (IP address, device, pages, kept 180 days). Visitor data resets on each Render deploy until the move to the VPS.
 - [ ] set real SMTP (email OTP/receipts) and Meta WhatsApp tokens.
 - [ ] Udyam (MSME) registration – helps the 45-day payment rule with corporates.
 - [ ] Browser tab title still says "Dzire Cab Booking" (owner to decide).
@@ -68,6 +70,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 23 Nov 2026 | Visitor analytics + owner **📊 Visitors** report (views, visitors, time, countries, devices, IPs, recent visits). Office login: icon and heading on one line; login help text and pre-filled username removed from both login pages |
 | 23 Nov 2026 | Airport search (home + Book a Car): pickup and drop shown together in travel order (address ↔ IGI terminal) with one ⇅ Swap button, instead of a separate To/From airport toggle |
 | 23 Nov 2026 | Log in and Office login panels use the same 1160 px column as the header and other pages |
 | 23 Nov 2026 | Route photo gallery: chosen photo shows full size (the car badge picture no longer stretches over it). Server binds explicitly to 0.0.0.0 (a Render deploy had timed out on its port scan) |

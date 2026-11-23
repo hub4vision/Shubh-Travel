@@ -30,7 +30,6 @@ export function renderLogin(main, params) {
       <h1 class="auth-title">${title}</h1><p class="muted mb">${sub}</p>
       ${nextMsg ? `<div class="alert info small mb">${nextMsg}</div>` : ''}
       <div class="card auth-card">${inner}</div>
-      <p class="small muted mt">Your password is stored only as a secure hash; your name, mobile and email are stored encrypted. Need help? <a href="tel:${esc(state.config.business.phone)}">${esc(state.config.business.phone)}</a></p>
     </div></div></section>`;
   const setMode = (m) => { params.set('mode', m); location.hash = '#/login?' + params.toString(); };
   const err = (m) => { const x = $('#aErr'); x.textContent = m; x.hidden = !m; };

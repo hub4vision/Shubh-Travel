@@ -1,4 +1,4 @@
-import { $, $$, api, state, esc, updateAcctLink } from './core.js';
+import { $, $$, api, state, esc, store, updateAcctLink } from './core.js';
 import { renderLogin, renderAccount } from './account.js';
 import { renderCompany } from './company.js';
 import { renderLive, stopLive } from './live.js';
@@ -11,6 +11,34 @@ import { renderAdmin, stopAdminTimers } from './admin.js';
 
 const main = $('#main');
 
+// Visitor analytics (own server only): one page view per route + visible time spent on it. Office pages and
+// browsers logged in to the office dashboard are not counted.
+const track = (() => {
+  const rnd = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(36).padStart(2, '0')).join('').slice(0, 20);
+  let vid, sid, first = 0;
+  try { vid = localStorage.getItem('st_vid'); if (!vid) { vid = rnd(); first = 1; localStorage.setItem('st_vid', vid); } } catch { vid = rnd(); }
+  try { sid = sessionStorage.getItem('st_sid'); if (!sid) { sid = rnd(); sessionStorage.setItem('st_sid', sid); } } catch { sid = rnd(); }
+  let cur = null, acc = 0, since = 0;
+  const post = (body) => {
+    const data = JSON.stringify(body);
+    if (body.e === 't' && navigator.sendBeacon) return navigator.sendBeacon('/api/t', new Blob([data], { type: 'application/json' }));
+    return fetch('/api/t', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: data, keepalive: true }).then((r) => (r.status === 200 ? r.json() : null)).catch(() => null);
+  };
+  const flush = () => { if (!cur?.id) return; const d = acc + (since ? Date.now() - since : 0); if (d > 500) post({ e: 't', id: cur.id, sid, d }); };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { flush(); if (since) { acc += Date.now() - since; since = 0; } } else if (cur) since = Date.now();
+  });
+  window.addEventListener('pagehide', flush);
+  return (path) => {
+    flush(); cur = null; acc = 0; since = 0;
+    if (path.startsWith('/admin') || store.get('adminToken')) return;
+    const view = { id: null }; cur = view; since = document.visibilityState === 'visible' ? Date.now() : 0;
+    post({ e: 'v', vid, sid, p: path, r: document.referrer, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, lg: navigator.language, sc: `${screen.width}x${screen.height}`, f: first })
+      .then((r) => { if (r?.id) view.id = r.id; });
+    first = 0;
+  };
+})();
+
 async function route() {
   stopPolling(); stopAdminTimers(); stopLive();
   const [path, qs] = (location.hash.slice(1) || '/').split('?');
@@ -19,6 +47,7 @@ async function route() {
   $$('#nav a').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === '#/' + (seg[0] || '')));
   document.body.dataset.page = seg[0] || 'home';
   updateAcctLink();
+  track(path || '/');
   $('#nav').classList.remove('open'); $('#burger').setAttribute('aria-expanded', 'false');
   try {
     switch (seg[0]) {
