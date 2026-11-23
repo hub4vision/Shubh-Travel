@@ -3,7 +3,7 @@
 _Last updated: 23 Nov 2026 · keep this file current after every change (see CLAUDE.md)._
 
 **What it is:** Shubh-Travel (brand of **Shubh Collection**, GSTIN 09DHZPS2415A1Z2, Greater Noida West, UP) – online booking for GPS-tracked commercial Maruti Suzuki Dzire cabs in Delhi NCR. Browser site + installable app (PWA).
-**Live:** https://www.shubh-travel.com (Render; shubh-travel.com and the old shubh-travel.onrender.com redirect there) · **Repo:** https://github.com/hub4vision/Shubh-Travel (private) · **Owner phone:** +91-9599054417
+**Live:** https://www.shubh-travel.com (Render; shubh-travel.com and the old shubh-travel.onrender.com redirect there) · **Repo:** https://github.com/hub4vision/Shubh-Travel (public again since 23 Nov 2026 – Render kept losing access to the private repo) · **Owner phone:** +91-9599054417
 **Private logins/URLs:** `docs/ACCESS.md` (git-ignored, never commit).
 
 ## 1. Status – what is live
@@ -39,6 +39,7 @@ _Last updated: 23 Nov 2026 · keep this file current after every change (see CLA
 - [ ] Business email info@shubh-travel.com (Hostinger email, free offer) – then connect SMTP for OTP/receipts.
 - [ ] **Move to Hostinger VPS (domain already on Hostinger, 23 Nov 2026):** owner buys VPS KVM 1 (India, Ubuntu 24.04) + domain shubh-travel.com, adds the deploy SSH key; then Claude runs `scripts/deploy/setup-vps.sh` – see `HOSTING.md`. Fixes the Render free-plan data wipe.
 - [x] GitHub repo made **private** (23 Nov 2026); Render pulls it via the Render GitHub App (access to Shubh-Travel only) + the owner's GitHub deploy credential in Render account settings.
+- [ ] **Make the repo private again** once deploys don't depend on Render's GitHub link (move to the Hostinger VPS with a deploy key, or a permanent GitHub credential in Render → Account settings → Git Deployment Credentials). While public, the source code (not secrets) is visible to anyone.
 - [ ] Privacy policy must mention visitor analytics (IP address, device, pages, kept 180 days). Visitor data resets on each Render deploy until the move to the VPS.
 - [ ] set real SMTP (email OTP/receipts) and Meta WhatsApp tokens.
 - [ ] Udyam (MSME) registration – helps the 45-day payment rule with corporates.
@@ -70,6 +71,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 23 Nov 2026 | GitHub repo made public again by the owner so Render can deploy (private-repo deploys failed intermittently with "unable to access your GitHub repository") |
 | 23 Nov 2026 | Attach your car: "Who will drive this car?" (owner / hired driver), driver licence, **driver police verification** (have certificate ≤6 months or apply through us), new stage "Driver police verification", driver added to the driver list on approval. Form labels: required * and short hints now on the same line as the label (site-wide) |
 | 23 Nov 2026 | Visitor analytics + owner **📊 Visitors** report (views, visitors, time, countries, devices, IPs, recent visits). Office login: icon and heading on one line; login help text and pre-filled username removed from both login pages |
 | 23 Nov 2026 | Airport search (home + Book a Car): pickup and drop shown together in travel order (address ↔ IGI terminal) with one ⇅ Swap button, instead of a separate To/From airport toggle |
