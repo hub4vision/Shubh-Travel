@@ -25,4 +25,4 @@ PORT=3000 node server/index.js        # owner login: owner / admin123 (local dev
 Use a throw-away DB for tests: `DB_FILE=<tmp>/t.db DATA_DIR=<tmp> PORT=3311 node server/index.js`.
 
 ## Deploy
-Render free plan, **auto-deploy on commit** (pushing to `main` deploys; Manual Deploy → Deploy latest commit also works). The GitHub repo is **private**; Render pulls it with the owner's GitHub credentials. Each deploy wipes data → re-seed the demo with `node docs/tools/seed-live.js https://shubh-travel.onrender.com`.
+Render free plan: Dashboard → shubh-travel → Manual Deploy → Deploy latest commit (the "On Commit" auto-deploy setting has not triggered deploys so far). The GitHub repo is **private**; Render needs the Render GitHub App to have access to it, otherwise deploys fail with "unable to access your GitHub repository". Each deploy wipes data → re-seed the demo with `node docs/tools/seed-live.js https://shubh-travel.onrender.com`.
