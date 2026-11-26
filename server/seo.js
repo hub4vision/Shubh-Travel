@@ -53,7 +53,7 @@ function render(cfg, page, all) {
     ['How do I pay?', 'By UPI (GPay, PhonePe, Paytm, BHIM). A GST invoice is issued for every trip.']]];
   const ld = [
     { '@context': 'https://schema.org', '@type': 'TaxiService', name: page.h1, provider: { '@type': 'LocalBusiness', name: b.name, legalName: b.legalName, telephone: b.phone, email: b.email, url: base || undefined, image: `${base}/img/car/cab-1.webp`, priceRange: '₹₹',
-      address: { '@type': 'PostalAddress', streetAddress: 'Flat No. 1214, Tower B, 5th Avenue, Gaur City, Sector-4', addressLocality: 'Greater Noida West', addressRegion: 'Uttar Pradesh', postalCode: '201306', addressCountry: 'IN' } },
+      address: { '@type': 'PostalAddress', streetAddress: 'Tower B, 5th Avenue, Near City Plaza, Gaur City, Sector-4', addressLocality: 'Greater Noida West', addressRegion: 'Uttar Pradesh', postalCode: '201306', addressCountry: 'IN' } },
       areaServed: ['Delhi', 'Noida', 'Greater Noida', 'Gurugram', 'Ghaziabad', 'Faridabad'], ...(page.route ? { offers: { '@type': 'Offer', price: page.route.price, priceCurrency: 'INR', description: `One way Delhi NCR to ${page.route.to}, sedan, GST included` } } : {}) },
     { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faqs.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) },
     { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: b.name, item: `${base}/` }, { '@type': 'ListItem', position: 2, name: page.h1, item: url }] },

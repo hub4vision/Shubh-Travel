@@ -71,6 +71,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 26 Nov 2026 | Business address without the flat number everywhere (invoices, footer, SEO data): "Tower B, 5th Avenue, Near City Plaza, Gaur City, Sector-4, Greater Noida West, Gautam Buddha Nagar, Uttar Pradesh – 201306" |
 | 26 Nov 2026 | Corporate page car photo opens the same photo viewer (all 6 photos, arrows, zoom) – any element with data-carview does |
 | 26 Nov 2026 | Photo viewers (car + destinations): zoom in/out (− + ⤢ buttons, mouse wheel, double-click/double-tap, pinch), drag to move a zoomed photo, swipe for next photo |
 | 26 Nov 2026 | Car photos renamed dzire-N → cab-N so browsers that cached the old Wikimedia photos (7-day image cache) load the owner's new photos. Rule: give replaced images a new file name |

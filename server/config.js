@@ -54,7 +54,7 @@ module.exports = {
     phone: env.BUSINESS_PHONE || '+91-9599054417',
     whatsapp: env.BUSINESS_WHATSAPP || '919599054417',
     email: env.BUSINESS_EMAIL || 'infoShubhCollection@gmail.com',
-    address: env.BUSINESS_ADDRESS || 'Flat No. 1214, Tower B, 5th Avenue, Near City Plaza, Gaur City, Sector-4, Greater Noida West, Gautam Buddha Nagar, Uttar Pradesh – 201306',
+    address: env.BUSINESS_ADDRESS || 'Tower B, 5th Avenue, Near City Plaza, Gaur City, Sector-4, Greater Noida West, Gautam Buddha Nagar, Uttar Pradesh – 201306',
     gstin: env.BUSINESS_GSTIN || '09DHZPS2415A1Z2',
     upiName: env.UPI_NAME || 'Shubh-Travel',
     // UPI accounts customers can pay into (first = shown first). The customer can switch on the payment screen.
