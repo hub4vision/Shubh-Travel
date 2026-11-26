@@ -134,7 +134,7 @@ const creditHtml = (c) => (!c ? '' : c.own ? `<b>${esc(c.caption)}</b> · 📷 r
 function fillCarCredits() {
   carCredits().then((cs) => document.querySelectorAll('[data-carcredit]').forEach((el) => { el.innerHTML = creditHtml(cs[+el.dataset.carcredit]); }));
 }
-const carPhoto = (n = 0, extra = '') => `<figure class="car-photo ${extra}"><img src="/img/car/dzire-${n + 1}.webp" alt="Maruti Suzuki Dzire" loading="lazy"><figcaption class="small muted" data-carcredit="${n}"></figcaption></figure>`;
+const carPhoto = (n = 0, extra = '') => `<figure class="car-photo ${extra}"><img src="/img/car/cab-${n + 1}.webp" alt="Maruti Suzuki Dzire" loading="lazy"><figcaption class="small muted" data-carcredit="${n}"></figcaption></figure>`;
 
 // Full-screen photo viewer for the car photos: large image, ← → arrows, thumbnails, keyboard and swipe
 function openCarViewer(cs, start = 0) {

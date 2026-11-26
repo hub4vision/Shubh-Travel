@@ -71,6 +71,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 26 Nov 2026 | Full live review (16 pages: no script errors, broken images or overflow; every trip type quoted and booked); fixed Our Car main photo still requesting the old dzire-1 name; dummy test data tool (docs/tools/seed-dummy.js) |
 | 26 Nov 2026 | Business address without the flat number everywhere (invoices, footer, SEO data): "Tower B, 5th Avenue, Near City Plaza, Gaur City, Sector-4, Greater Noida West, Gautam Buddha Nagar, Uttar Pradesh – 201306" |
 | 26 Nov 2026 | Corporate page car photo opens the same photo viewer (all 6 photos, arrows, zoom) – any element with data-carview does |
 | 26 Nov 2026 | Photo viewers (car + destinations): zoom in/out (− + ⤢ buttons, mouse wheel, double-click/double-tap, pinch), drag to move a zoomed photo, swipe for next photo |
