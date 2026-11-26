@@ -34,7 +34,7 @@ _Last updated: 23 Nov 2026 · keep this file current after every change (see CLA
 
 - [ ] Test ₹1 to **shubhcollection@axi** (handle may be wrong – Axis handles are @axl/@axisbank/@okaxis). Paytm QR already verified with a real ₹1.
 - [ ] CA to confirm GST for corporate monthly hire: 5% (reverse charge, client pays) vs 18% with ITC. Site/app invoices currently 5% forward charge.
-- [ ] Own photos of our cabs (yellow plate) – replace free-licence photos.
+- [x] Own photos of our cab (Dzire Tour S, 26 Nov 2026) – 6 photos on Our Car, plates covered with a Shubh-Travel plate, registration stickers blurred.
 - [ ] Submit https://www.shubh-travel.com/sitemap.xml in Google Search Console + Bing Webmaster Tools (owner signs in).
 - [ ] Business email info@shubh-travel.com (Hostinger email, free offer) – then connect SMTP for OTP/receipts.
 - [ ] **Move to Hostinger VPS (domain already on Hostinger, 23 Nov 2026):** owner buys VPS KVM 1 (India, Ubuntu 24.04) + domain shubh-travel.com, adds the deploy SSH key; then Claude runs `scripts/deploy/setup-vps.sh` – see `HOSTING.md`. Fixes the Render free-plan data wipe.
@@ -71,6 +71,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 26 Nov 2026 | Our Car: owner's own photos of the Dzire Tour S (front, rear, 3/4, side, dashboard, rear seats) replace the Wikimedia photos; real number plate replaced with a SHUBH-TRAVEL plate on front and rear, windscreen registration sticker blurred; credits page updated |
 | 23 Nov 2026 | Footer "Get in touch": phone, WhatsApp, email and office address with icons (address opens Google Maps); service links moved to the Book column |
 | 23 Nov 2026 | Feature cards (home + Corporate): icon tile and heading on one line, text aligned below |
 | 23 Nov 2026 | GitHub repo made public again by the owner so Render can deploy (private-repo deploys failed intermittently with "unable to access your GitHub repository") |

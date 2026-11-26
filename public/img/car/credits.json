@@ -1,37 +1,8 @@
 [
- {
-  "file": "dzire-1.webp",
-  "caption": "New Dzire – front view",
-  "author": "Haysnawri10",
-  "license": "CC BY-SA 4.0",
-  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:2026_Suzuki_Dzire_GL_in_Arctic_White_Pearl_01.jpg",
-  "edited": "number plate replaced with a Shubh-Travel plate"
- },
- {
-  "file": "dzire-2.webp",
-  "caption": "New Dzire – rear view and boot",
-  "author": "Haysnawri10",
-  "license": "CC BY-SA 4.0",
-  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:2026_Suzuki_Dzire_GL_in_Arctic_White_Pearl_02.jpg",
-  "edited": "number plate replaced with a Shubh-Travel plate"
- },
- {
-  "file": "dzire-3.webp",
-  "caption": "New Dzire – side view",
-  "author": "Ethan Llamas",
-  "license": "CC BY-SA 4.0",
-  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:Suzuki_Dzire_II_1.2_GLX_Hybrid_Arctic_White_Pearl.jpg",
-  "edited": "number plate replaced with a Shubh-Travel plate"
- },
- {
-  "file": "dzire-4.webp",
-  "caption": "New Dzire – dashboard and cabin",
-  "author": "Ethan Llamas",
-  "license": "CC BY-SA 4.0",
-  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
-  "source": "https://commons.wikimedia.org/wiki/File:MIAS_2025_-_All-new_Suzuki_Dzire_Hybrid_05.jpg"
- }
+ { "file": "dzire-1.webp", "caption": "Our Dzire Tour S – front", "own": true, "author": "Shubh-Travel", "license": "© Shubh Collection", "edited": "registration number covered with a Shubh-Travel plate" },
+ { "file": "dzire-2.webp", "caption": "Our Dzire Tour S – rear (CNG)", "own": true, "author": "Shubh-Travel", "license": "© Shubh Collection", "edited": "registration number covered with a Shubh-Travel plate" },
+ { "file": "dzire-3.webp", "caption": "Our Dzire Tour S – front side view", "own": true, "author": "Shubh-Travel", "license": "© Shubh Collection" },
+ { "file": "dzire-4.webp", "caption": "Our Dzire Tour S – side view", "own": true, "author": "Shubh-Travel", "license": "© Shubh Collection" },
+ { "file": "dzire-5.webp", "caption": "Dashboard – touchscreen music system and dashcam", "own": true, "author": "Shubh-Travel", "license": "© Shubh Collection" },
+ { "file": "dzire-6.webp", "caption": "Clean rear seats with seat belts", "own": true, "author": "Shubh-Travel", "license": "© Shubh Collection" }
 ]
