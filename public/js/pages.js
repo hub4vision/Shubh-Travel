@@ -24,6 +24,58 @@ export function routeCards(rc) {
 }
 
 // Photo gallery popup for a route (opened from a route card photo)
+// Zoom for the photo viewers: − / + / fit buttons, mouse wheel, double-click or double-tap, two-finger pinch;
+// drag to move a zoomed photo; swipe left/right (at 100 %) for the next photo.
+function photoZoom(dlg, step) {
+  const box = dlg.querySelector('.gal-main'), im = box.querySelector('.gal-photo');
+  im.draggable = false;
+  box.insertAdjacentHTML('beforeend', '<div class="zoom-ctl" role="group" aria-label="Zoom"><button type="button" data-zoom="out" aria-label="Zoom out" title="Zoom out (−)">−</button><span class="zoom-pct">100%</span><button type="button" data-zoom="in" aria-label="Zoom in" title="Zoom in (+)">+</button><button type="button" data-zoom="fit" aria-label="Fit to screen" title="Fit to screen (0)">⤢</button></div>');
+  let z = 1, tx = 0, ty = 0, start = null, lastTap = 0;
+  const pts = new Map();
+  const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  const apply = () => {
+    const r = box.getBoundingClientRect(), mx = (r.width * (z - 1)) / 2, my = (r.height * (z - 1)) / 2;
+    tx = Math.max(-mx, Math.min(mx, tx)); ty = Math.max(-my, Math.min(my, ty));
+    im.style.transform = `translate(${tx}px, ${ty}px) scale(${z})`;
+    box.classList.toggle('zoomed', z > 1); box.querySelector('.zoom-pct').textContent = `${Math.round(z * 100)}%`;
+  };
+  const set = (nz, cx, cy) => {
+    nz = Math.min(5, Math.max(1, nz));
+    if (cx != null) { const r = box.getBoundingClientRect(), ox = cx - r.left - r.width / 2, oy = cy - r.top - r.height / 2; tx = ox - (ox - tx) * (nz / z); ty = oy - (oy - ty) * (nz / z); }
+    z = nz; if (z === 1) { tx = 0; ty = 0; }
+    apply();
+  };
+  box.addEventListener('click', (e) => { const b = e.target.closest('[data-zoom]'); if (!b) return; e.stopPropagation(); set({ in: z * 1.5, out: z / 1.5, fit: 1 }[b.dataset.zoom]); });
+  box.addEventListener('wheel', (e) => { e.preventDefault(); set(z * (e.deltaY < 0 ? 1.25 : 0.8), e.clientX, e.clientY); }, { passive: false });
+  box.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) set(z > 1 ? 1 : 2.5, e.clientX, e.clientY); });
+  box.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { box.setPointerCapture(e.pointerId); } catch { /* not a live pointer */ }
+    start = { x: e.clientX, y: e.clientY, tx, ty, z, d: pts.size === 2 ? dist() : 0 };
+  });
+  box.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId) || !start) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2 && start.d) return set(start.z * (dist() / start.d));
+    if (z > 1) { im.style.transition = 'none'; tx = start.tx + e.clientX - start.x; ty = start.ty + e.clientY - start.y; apply(); }
+  });
+  const up = (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId); im.style.transition = '';
+    if (!pts.size && start && !start.d && e.pointerType !== 'mouse') {
+      const dx = e.clientX - start.x, dy = e.clientY - start.y;
+      if (z === 1 && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
+      else if (Math.abs(dx) < 10 && Math.abs(dy) < 10) { if (Date.now() - lastTap < 300) set(z > 1 ? 1 : 2.5, e.clientX, e.clientY); lastTap = Date.now(); }
+    }
+    if (!pts.size) start = null; else { const [p] = pts.values(); start = { x: p.x, y: p.y, tx, ty, z, d: 0 }; }
+  };
+  box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
+  return {
+    reset: () => { z = 1; tx = 0; ty = 0; apply(); },
+    key: (e) => { if (e.key === '+' || e.key === '=') set(z * 1.5); else if (e.key === '-') set(z / 1.5); else if (e.key === '0') set(1); else return false; return true; },
+  };
+}
+
 async function openGallery(routeKey) {
   const r = (state.config.rateCard.popularRoutes || []).find((x) => x.key === routeKey);
   const ph = (await routePhotos())[routeKey] || [];
@@ -37,14 +89,16 @@ async function openGallery(routeKey) {
     <div class="gal-main"><button type="button" class="gal-arrow l" data-gstep="-1" aria-label="Previous photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><img class="gal-photo" alt=""><span class="gal-car"><img src="/img/car/cab-1-s.webp" alt="">AC Dzire · GPS · Dashcam · 4 seats</span><button type="button" class="gal-arrow r" data-gstep="1" aria-label="Next photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
     <div class="gal-cap"></div>
     <div class="gal-thumbs">${ph.map((p, n) => `<button type="button" data-gi="${n}" aria-label="${esc(p.caption)}"><img src="/img/routes/${esc(p.file.replace('.webp', '-s.webp'))}" alt="" loading="lazy"></button>`).join('')}</div></div>`;
+  let zoom = null;
   const show = (n) => {
-    i = (n + ph.length) % ph.length; const p = ph[i];
+    i = (n + ph.length) % ph.length; const p = ph[i]; zoom?.reset();
     const im = dlg.querySelector('.gal-photo'); im.src = '/img/routes/' + p.file; im.alt = p.caption;
     dlg.querySelector('.gal-cap').innerHTML = `<b>${esc(p.caption)}</b> <span class="small muted">· ${i + 1}/${ph.length} · Shubh-Travel · <a class="credit-link" href="#/credits" data-galclose>ⓘ Photo credit</a></span>`;
     dlg.querySelectorAll('[data-gi]').forEach((b) => b.classList.toggle('on', +b.dataset.gi === i));
   };
   const close = () => { dlg.remove(); document.removeEventListener('keydown', key); };
-  const key = (e) => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowRight') show(i + 1); else if (e.key === 'ArrowLeft') show(i - 1); };
+  const key = (e) => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowRight') show(i + 1); else if (e.key === 'ArrowLeft') show(i - 1); else zoom.key(e); };
+  zoom = photoZoom(dlg, (d) => show(i + d));
   dlg.addEventListener('click', (e) => {
     if (e.target === dlg || e.target.closest('[data-galclose]')) return close();
     const s = e.target.closest('[data-gstep]'); if (s) return show(i + +s.dataset.gstep);
@@ -93,22 +147,21 @@ function openCarViewer(cs, start = 0) {
     <div class="gal-main">${arrow('l', 'M15 5l-7 7 7 7')}<img class="gal-photo" alt="">${arrow('r', 'M9 5l7 7-7 7')}</div>
     <div class="gal-cap"></div>
     <div class="gal-thumbs">${cs.map((p, n) => `<button type="button" data-ci="${n}" aria-label="${esc(p.caption)}"><img src="/img/car/${esc(p.file.replace('.webp', '-s.webp'))}" alt="" loading="lazy"></button>`).join('')}</div></div>`;
+  let zoom = null;
   const show = (n) => {
-    i = (n + cs.length) % cs.length; const p = cs[i], im = dlg.querySelector('.gal-photo');
+    i = (n + cs.length) % cs.length; const p = cs[i], im = dlg.querySelector('.gal-photo'); zoom?.reset();
     im.src = '/img/car/' + p.file; im.alt = p.caption;
     dlg.querySelector('.gal-cap').innerHTML = `<b>${esc(p.caption)}</b> <span class="small muted">· ${i + 1}/${cs.length}</span>`;
     dlg.querySelectorAll('[data-ci]').forEach((b) => b.classList.toggle('on', +b.dataset.ci === i));
   };
   const close = () => { dlg.remove(); document.removeEventListener('keydown', key); };
-  const key = (e) => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowRight') show(i + 1); else if (e.key === 'ArrowLeft') show(i - 1); };
+  const key = (e) => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowRight') show(i + 1); else if (e.key === 'ArrowLeft') show(i - 1); else zoom.key(e); };
+  zoom = photoZoom(dlg, (d) => show(i + d));
   dlg.addEventListener('click', (e) => {
     if (e.target === dlg || e.target.closest('[data-cclose]')) return close();
     const s = e.target.closest('[data-cstep]'); if (s) return show(i + +s.dataset.cstep);
     const t = e.target.closest('[data-ci]'); if (t) show(+t.dataset.ci);
   });
-  let x0 = null;
-  dlg.querySelector('.gal-main').addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
-  dlg.querySelector('.gal-main').addEventListener('touchend', (e) => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 40) show(i + (dx < 0 ? 1 : -1)); x0 = null; });
   document.addEventListener('keydown', key);
   document.body.appendChild(dlg); show(start); dlg.querySelector('.gal-x').focus();
 }
