@@ -34,7 +34,7 @@ async function openGallery(routeKey) {
   dlg.innerHTML = `<div class="gal-box">
     <div class="gal-head"><div><div class="small muted">Delhi NCR → ${esc(r.to)} · ~${r.km} km · one way</div><b>${esc(r.to)} by Dzire · ${inr(r.price)}</b> <span class="small muted">incl. GST</span></div>
       <div class="row"><a class="btn btn-sm" href="#/book?route=${esc(r.key)}" data-galclose>Book now →</a><button type="button" class="gal-x" data-galclose aria-label="Close">✕</button></div></div>
-    <div class="gal-main"><button type="button" class="gal-arrow l" data-gstep="-1" aria-label="Previous photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><img class="gal-photo" alt=""><span class="gal-car"><img src="/img/car/dzire-1-s.webp" alt="">AC Dzire · GPS · Dashcam · 4 seats</span><button type="button" class="gal-arrow r" data-gstep="1" aria-label="Next photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+    <div class="gal-main"><button type="button" class="gal-arrow l" data-gstep="-1" aria-label="Previous photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><img class="gal-photo" alt=""><span class="gal-car"><img src="/img/car/cab-1-s.webp" alt="">AC Dzire · GPS · Dashcam · 4 seats</span><button type="button" class="gal-arrow r" data-gstep="1" aria-label="Next photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
     <div class="gal-cap"></div>
     <div class="gal-thumbs">${ph.map((p, n) => `<button type="button" data-gi="${n}" aria-label="${esc(p.caption)}"><img src="/img/routes/${esc(p.file.replace('.webp', '-s.webp'))}" alt="" loading="lazy"></button>`).join('')}</div></div>`;
   const show = (n) => {
@@ -270,7 +270,7 @@ export function renderFleet(main) {
     mainImg.classList.add('zoomable'); mainImg.title = 'Click to see large photos';
     mainImg.insertAdjacentHTML('afterend', '<span class="zoom-hint" aria-hidden="true">🔍 Tap to enlarge</span>');
     mainImg.onclick = () => openCarViewer(cs, cur);
-    mainImg.onerror = () => { if (!/dzire-1\.webp$/.test(mainImg.src)) { mainImg.src = '/img/car/dzire-1.webp'; main.querySelector('.car-main [data-carcredit]').dataset.carcredit = 0; fillCarCredits(); } };
+    mainImg.onerror = () => { if (!/cab-1\.webp$/.test(mainImg.src)) { mainImg.src = '/img/car/cab-1.webp'; main.querySelector('.car-main [data-carcredit]').dataset.carcredit = 0; fillCarCredits(); } };
     box.onclick = (e) => {
       const b = e.target.closest('[data-carthumb]'); if (!b) return;
       const n = +b.dataset.carthumb, fig = main.querySelector('.car-main'); cur = n;
@@ -347,7 +347,7 @@ export async function renderMy(main) {
           <div class="my-actions">${payNow ? `<a class="btn btn-sm" href="#/booking/${esc(b.id)}">Pay now</a>` : ''}<a class="btn btn-sm ${payNow ? 'btn-ghost' : ''}" href="#/booking/${esc(b.id)}">${['assigned', 'on_trip'].includes(b.status) ? 'Track live' : 'View'}</a>${b.invoiceNo ? `<a class="btn btn-sm btn-ghost" href="#/invoice/${esc(b.id)}">🧾 Invoice</a>` : ''}</div></div>
       </article>`;
     }).join('')}</div>`
-      : `<div class="card my-empty"><img src="/img/car/dzire-1-s.webp" alt="" loading="lazy"><div><h3>No trips yet</h3><p class="muted mt">Book your first ride – airport, one way, round trip or hourly. Prices include GST.</p><div class="row mt"><a class="btn" href="#/book">Book a car</a><a class="btn btn-ghost" href="#/fares">See fares</a></div></div></div>`;
+      : `<div class="card my-empty"><img src="/img/car/cab-1-s.webp" alt="" loading="lazy"><div><h3>No trips yet</h3><p class="muted mt">Book your first ride – airport, one way, round trip or hourly. Prices include GST.</p><div class="row mt"><a class="btn" href="#/book">Book a car</a><a class="btn btn-ghost" href="#/fares">See fares</a></div></div></div>`;
   } catch (e) { if (e.status === 401) { location.hash = '#/login?next=/my'; return; } $('#mlist').innerHTML = `<div class="alert err">${esc(e.message)}</div>`; }
 }
 

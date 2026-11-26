@@ -54,7 +54,7 @@ export function renderBook(main, params) {
     <div class="book-layout">
       <div id="stepBody"></div>
       <aside class="sticky" id="side">
-        <a class="card car-mini" href="#/fleet"><img src="/img/car/dzire-1-s.webp" alt="Maruti Suzuki Dzire – new model"><div><b>${esc(state.config.car.name)}</b><span class="small muted">AC · ${state.config.rateCard.seats} seats · ${state.config.car.luggage.large} large + ${state.config.car.luggage.small} small bags · GPS · Dashcam</span></div></a>
+        <a class="card car-mini" href="#/fleet"><img src="/img/car/cab-1-s.webp" alt="Maruti Suzuki Dzire – new model"><div><b>${esc(state.config.car.name)}</b><span class="small muted">AC · ${state.config.rateCard.seats} seats · ${state.config.car.luggage.large} large + ${state.config.car.luggage.small} small bags · GPS · Dashcam</span></div></a>
         <div class="card"><div id="map" class="map"></div><div id="routeInfo" class="small muted mt"></div></div>
         <div class="card" id="farePanel"><h3>Fare estimate</h3><p class="muted small mt">Choose pickup, drop and time to see your fare.</p></div>
       </aside>
@@ -89,7 +89,7 @@ function drawCarResult() {
       : `${Math.round(f.totalKm)} km included · ~${mins(f.durationMin)}${f.stops ? ` · via ${f.stops} stop${f.stops > 1 ? 's' : ''}` : ''}${f.tripType === 'roundtrip' ? ` · round trip, ${f.days} day(s)` : ''}`;
   box.innerHTML = `<div class="trust-strip"><span>✔ Verified drivers</span><span>🛰️ Live GPS tracking</span><span>🔒 Fixed fare · GST included</span></div>
     <div class="car-res">
-      <img src="/img/car/dzire-1-s.webp" alt="Maruti Suzuki Dzire" loading="lazy">
+      <img src="/img/car/cab-1-s.webp" alt="Maruti Suzuki Dzire" loading="lazy">
       <div class="cr-mid">
         <div class="cr-name"><b>Dzire</b> <span class="badge">SEDAN</span> <span class="small muted">Maruti Suzuki · or similar</span></div>
         <div class="cr-chips"><span>👤 ${rc.seats} seater</span><span>❄️ AC</span><span>🧳 ${c.car.luggage.large} large + ${c.car.luggage.small} small bags</span><span class="cr-cng">⛽ CNG / Petrol</span><span>📹 Dashcam</span><span>🛰️ GPS</span></div>

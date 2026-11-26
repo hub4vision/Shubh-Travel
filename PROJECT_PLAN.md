@@ -71,6 +71,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 26 Nov 2026 | Car photos renamed dzire-N → cab-N so browsers that cached the old Wikimedia photos (7-day image cache) load the owner's new photos. Rule: give replaced images a new file name |
 | 26 Nov 2026 | Our Car: Shubh-Travel door branding on the two side photos; click a car photo to open a large viewer with ← → arrows, thumbnails, keyboard and swipe |
 | 26 Nov 2026 | Our Car: owner's own photos of the Dzire Tour S (front, rear, 3/4, side, dashboard, rear seats) replace the Wikimedia photos; real number plate replaced with a SHUBH-TRAVEL plate on front and rear, windscreen registration sticker blurred; credits page updated |
 | 23 Nov 2026 | Footer "Get in touch": phone, WhatsApp, email and office address with icons (address opens Google Maps); service links moved to the Book column |

@@ -52,7 +52,7 @@ function render(cfg, page, all) {
     ['Is the cab tracked?', 'Every Shubh-Travel Dzire has GPS and a dashcam. You get a live tracking link 20 minutes before pickup.'],
     ['How do I pay?', 'By UPI (GPay, PhonePe, Paytm, BHIM). A GST invoice is issued for every trip.']]];
   const ld = [
-    { '@context': 'https://schema.org', '@type': 'TaxiService', name: page.h1, provider: { '@type': 'LocalBusiness', name: b.name, legalName: b.legalName, telephone: b.phone, email: b.email, url: base || undefined, image: `${base}/img/car/dzire-1.webp`, priceRange: '₹₹',
+    { '@context': 'https://schema.org', '@type': 'TaxiService', name: page.h1, provider: { '@type': 'LocalBusiness', name: b.name, legalName: b.legalName, telephone: b.phone, email: b.email, url: base || undefined, image: `${base}/img/car/cab-1.webp`, priceRange: '₹₹',
       address: { '@type': 'PostalAddress', streetAddress: 'Flat No. 1214, Tower B, 5th Avenue, Gaur City, Sector-4', addressLocality: 'Greater Noida West', addressRegion: 'Uttar Pradesh', postalCode: '201306', addressCountry: 'IN' } },
       areaServed: ['Delhi', 'Noida', 'Greater Noida', 'Gurugram', 'Ghaziabad', 'Faridabad'], ...(page.route ? { offers: { '@type': 'Offer', price: page.route.price, priceCurrency: 'INR', description: `One way Delhi NCR to ${page.route.to}, sedan, GST included` } } : {}) },
     { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faqs.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) },
@@ -63,7 +63,7 @@ function render(cfg, page, all) {
 <title>${esc(page.title)} | ${esc(b.name)}</title>
 <meta name="description" content="${esc(page.desc)}"><meta name="keywords" content="${esc(page.kw)}">
 <link rel="canonical" href="${esc(url)}"><meta name="robots" content="index,follow">
-<meta property="og:type" content="website"><meta property="og:title" content="${esc(page.title)}"><meta property="og:description" content="${esc(page.desc)}"><meta property="og:url" content="${esc(url)}"><meta property="og:image" content="${esc(base)}/img/car/dzire-1.webp"><meta property="og:locale" content="en_IN">
+<meta property="og:type" content="website"><meta property="og:title" content="${esc(page.title)}"><meta property="og:description" content="${esc(page.desc)}"><meta property="og:url" content="${esc(url)}"><meta property="og:image" content="${esc(base)}/img/car/cab-1.webp"><meta property="og:locale" content="en_IN">
 <meta name="theme-color" content="#3b1fd1"><link rel="icon" href="/icons/icon-192.png"><link rel="stylesheet" href="/css/app.css">
 <script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script></head>
 <body><header class="topbar"><a class="logo" href="/"><img src="/icons/icon-192.png" alt="" width="34" height="34"><span>Shubh-<b>Travel</b></span></a>
@@ -74,7 +74,7 @@ function render(cfg, page, all) {
 <ul class="p-rules mt"><li>GPS-tracked AC Maruti Suzuki Dzire with dashcam</li><li>Police-verified, trained drivers</li><li>Prices include GST – the price you see is the price you pay</li><li>Live tracking link for your family</li><li>Pay by UPI, GST invoice for every trip</li></ul>
 <a class="btn mt" href="${esc(page.cta[1])}">${esc(page.cta[0])} →</a></article>
 <div class="card"><h2 class="mb">Prices</h2><table class="tbl"><tbody>${page.table.map(([k, v]) => `<tr><td>${esc(k)}</td><td><b>${esc(v)}</b></td></tr>`).join('')}</tbody></table>
-<img src="/img/car/dzire-1-s.webp" alt="Shubh-Travel Maruti Suzuki Dzire taxi" width="520" height="335" loading="lazy" style="width:100%;height:auto;border-radius:12px;margin-top:14px"></div></div>
+<img src="/img/car/cab-1-s.webp" alt="Shubh-Travel Maruti Suzuki Dzire taxi" width="520" height="335" loading="lazy" style="width:100%;height:auto;border-radius:12px;margin-top:14px"></div></div>
 <section class="card mt"><h2 class="mb">Frequently asked questions</h2>${faqs.map(([q, a]) => `<h3 class="mt">${esc(q)}</h3><p>${esc(a)}</p>`).join('')}</section>
 <section class="mt2"><h2 class="mb">Popular searches</h2><p class="small">${links.map((x) => `<a href="/${x.slug}">${esc(x.h1)}</a>`).join(' · ')}</p></section></div></main>
 <footer class="footer"><div class="footer-grid"><div><div class="logo logo-foot"><span>Shubh-<b>Travel</b></span></div><p>${esc(b.tagline)}</p><p class="small">${esc(b.legalName || '')} · ${esc(b.address)}</p></div>

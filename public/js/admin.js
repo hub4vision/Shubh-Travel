@@ -48,7 +48,7 @@ function renderLogin(main) {
         <li><b>🛰️ Live fleet map</b><span>See every Dzire on the map with GPS</span></li>
         <li><b>🤝 Partners &amp; companies</b><span>Review fleet and driver applications, corporate accounts</span></li>
       </ul>
-      <img class="auth-car" src="/img/car/dzire-1-s.webp" alt="Shubh-Travel Maruti Suzuki Dzire" loading="lazy">
+      <img class="auth-car" src="/img/car/cab-1-s.webp" alt="Shubh-Travel Maruti Suzuki Dzire" loading="lazy">
     </aside>
     <div class="auth-main">
       <div class="auth-head"><span class="auth-lock" aria-hidden="true">🔐</span><h1 class="auth-title">Office login</h1></div><p class="muted mb">For the owner and office staff only.</p>
