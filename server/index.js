@@ -5,7 +5,7 @@ const express = require('express');
 const QRCode = require('qrcode');
 const cfg = require('./config');
 const { db, dataDir, nextCounter, tx } = require('./db');
-const { calculateFare, rentalExtras } = require('./fare');
+const fareEngine = require('./fareengine');
 const geo = require('./geo');
 const V = require('./validate');
 const sec = require('./security');
@@ -314,7 +314,7 @@ async function quote(trip, passengers) {
   } else route = await geo.getRoute(trip.from, trip.to, trip.stops || []);
   // Fare rules (luggage, seats, terminal…) throw plain errors – return them to the customer as a clear 400 message
   let fare;
-  try { fare = calculateFare({
+  try { fare = await fareEngine.calc({
     distanceKm: route.distanceKm, durationMin: route.durationMin, pickupAt: trip.pickupAt.toISOString(),
     tripType: trip.tripType, days: trip.days, airport: trip.from.airport || trip.to.airport, drop: { lat: trip.to.lat, lng: trip.to.lng },
     luggage: trip.luggage, passengers, car: trip.car, rentalPackage: trip.rentalPackage, airportTrip: trip.airportTrip, stops: (trip.stops || []).length,
@@ -1198,7 +1198,7 @@ app.post('/api/admin/bookings/:id/reject-payment', requireAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/admin/bookings/:id/status', requireAdmin, (req, res) => {
+app.post('/api/admin/bookings/:id/status', requireAdmin, wrap(async (req, res) => {
   const b = getBooking(req.params.id);
   const status = String(req.body.status || '');
   const allowed = { assigned: ['confirmed', 'assigned'], on_trip: ['assigned'], completed: ['on_trip'], cancelled: ['otp_pending', 'payment_pending', 'payment_review', 'confirmed', 'assigned'] };
@@ -1225,7 +1225,7 @@ app.post('/api/admin/bookings/:id/status', requireAdmin, (req, res) => {
       const km = req.body.actualKm != null && req.body.actualKm !== '' ? Number(req.body.actualKm) : gpsKm;
       const hrs = req.body.actualHours != null && req.body.actualHours !== '' ? Number(req.body.actualHours) : usedH;
       if (!(km >= 0 && km < 2000) || !(hrs >= 0 && hrs < 72)) throw bad('Enter valid km driven and hours used');
-      const ex = rentalExtras({ rentalPackage: b.rental_package, actualKm: km, actualHours: hrs });
+      const ex = await fareEngine.extras({ rentalPackage: b.rental_package, actualKm: km, actualHours: hrs });
       tx(() => {
         const company = b.billing === 'company';
         const st = ex.total ? (company ? 'billed' : 'due') : 'none';
@@ -1248,7 +1248,7 @@ app.post('/api/admin/bookings/:id/status', requireAdmin, (req, res) => {
     logEvent(b.id, 'cancelled', 'Cancelled by office' + (req.body.reason ? `: ${String(req.body.reason).slice(0, 200)}` : ''), who(req));
   }
   res.json(serialize(getBooking(b.id), { admin: true }));
-});
+}));
 
 // Rental extra charges received (UPI / cash to driver) → supplementary tax invoice
 app.post('/api/admin/bookings/:id/extra-paid', requireAdmin, (req, res) => {
@@ -1372,6 +1372,7 @@ if (require.main === module) {
   // Every minute: send live tracking links for rides whose pickup is within the next 20 minutes
   setInterval(() => { try { dispatchLiveLinks(); } catch (e) { console.error('Live link dispatcher', e.message); } }, 60000).unref();
   setTimeout(() => { try { dispatchLiveLinks(); } catch (e) { console.error(e.message); } }, 5000).unref();
+  if (process.env.USE_CORE === '1') require('./corebridge').ready().then((up) => console.log(up ? '[core] compiled C# business engine active (ShubhTravel.Core.dll)' : '[core] C# engine unavailable – using the JavaScript engine'));
   app.listen(cfg.port, process.env.HOST || '0.0.0.0', () => {
     console.log(`Shubh-Travel running on port ${cfg.port}`);
     if (cfg.adminPassword === 'admin123') console.warn('WARNING: default admin password in use – set ADMIN_PASSWORD in .env');

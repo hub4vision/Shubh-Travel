@@ -32,6 +32,13 @@ function run(name, file, args) {
   const up = (u.stdout.match(/ℹ pass (\d+)/) || [])[1], uf = (u.stdout.match(/ℹ fail (\d+)/) || [])[1];
   results.push({ name: 'unit (fares, IDs, validation)', ok: u.status === 0, passed: +up, failed: +uf ? [`${uf} failed`] : [] });
 
+  // C# ⇄ JS parity (only if the DLL is built and `dotnet` is on PATH, e.g. a dev machine; skipped in plain CI)
+  { const fs2 = require('fs'); const dll = path.join(ROOT, 'csharp', 'build', 'ShubhTravel.Core.dll');
+    if (fs2.existsSync(dll)) { const r = spawnSync(process.execPath, [path.join(ROOT, 'csharp', 'parity.js')], { cwd: ROOT, encoding: 'utf8', timeout: 180000, env: { ...process.env, USE_CORE: '1' } });
+      const passed = (r.stdout.match(/ALL (\d+) PARITY/) || [])[1];
+      if (r.status === 2) console.log('ℹ C#/JS parity skipped (no .NET runtime)');
+      else results.push({ name: 'C#/JS fare-engine parity', ok: r.status === 0, passed: +(passed || 0), failed: r.status === 0 ? [] : [(r.stdout + r.stderr).split(/\r?\n/).filter((l) => /FAIL|MISMATCH/.test(l)).slice(0, 3).join(' | ')] }); }
+    else console.log('ℹ C#/JS parity skipped (DLL not built – run scripts/build-core.sh)'); }
   const simple = [['business scenarios (all trip types)', 'business-test.js'], ['passengers & children', 'pax-test.js'], ['stops', 'stops-test.js'], ['partners (fleet + drivers)', 'partner-test.js'], ['B2B / rental / extras', 'b2b-test.js']];
   for (const [name, file] of simple) { if (!fs.existsSync(path.join(ROOT, 'test', 'integration', file))) continue; const s = await server(); results.push(run(name, file, [s.url])); }
   { const mock = 3402; const a = await server({ ANTHROPIC_API_KEY: 'test', ANTHROPIC_BASE_URL: `http://localhost:${mock}` }), n = await server({ ANTHROPIC_API_KEY: '' }); results.push(run('AI chat + office assistant (mock Claude)', 'ai-test.js', [a.url, n.url, String(mock)])); }

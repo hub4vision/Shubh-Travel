@@ -2,3 +2,10 @@ node_modules/
 data/
 .env
 docs/
+
+# .NET build outputs (business-logic C# core) – source is in csharp/, compiled artifacts are built by scripts/build-core
+csharp/**/bin/
+csharp/**/obj/
+csharp/build/
+csharp/dist-linux/
+csharp/dist-win/

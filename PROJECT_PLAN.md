@@ -73,6 +73,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 26 Nov 2026 | Business logic ported to a compiled **C# .NET 8** engine (`csharp/ShubhTravel.Core` → ShubhTravel.Core.dll): fare engine, GST split, ID/phone/email validation. Node calls the DLL via a stdio worker (`corebridge.js`/`fareengine.js`) when `USE_CORE=1`, else the JS engine (identical – 1697 parity checks). Off by default; deploy path for live (self-contained Linux binary vs Docker) pending owner choice |
 | 26 Nov 2026 | AI: Claude-powered help chat (live fare + booking status tools, Book-this-trip) and Office AI assistant (read-only tools); off until ANTHROPIC_API_KEY is set; 24 new tests against a mock Claude API (397 checks total) |
 | 26 Nov 2026 | SEO landing pages: price list redesigned (no overflow – the wide admin table style had a 760 px minimum), prices right-aligned in brand colour, "Book →" button on every popular route |
 | 26 Nov 2026 | Photo credits page: click any photo to open it large in the viewer (arrows, zoom, ✕ close / Esc / click outside) |
