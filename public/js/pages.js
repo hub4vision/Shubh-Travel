@@ -76,7 +76,7 @@ function photoZoom(dlg, step) {
   };
 }
 
-async function openGallery(routeKey) {
+async function openGallery(routeKey, start = 0) {
   const r = (state.config.rateCard.popularRoutes || []).find((x) => x.key === routeKey);
   const ph = (await routePhotos())[routeKey] || [];
   if (!r || !ph.length) return;
@@ -105,11 +105,11 @@ async function openGallery(routeKey) {
     const t = e.target.closest('[data-gi]'); if (t) show(+t.dataset.gi);
   });
   document.addEventListener('keydown', key);
-  document.body.appendChild(dlg); show(0); dlg.querySelector('.gal-x').focus();
+  document.body.appendChild(dlg); show(start); dlg.querySelector('.gal-x').focus();
 }
 
 document.addEventListener('click', (e) => {
-  const g = e.target.closest('[data-gallery]'); if (g) { openGallery(g.dataset.gallery); return; }
+  const g = e.target.closest('[data-gallery]'); if (g) { openGallery(g.dataset.gallery, +g.dataset.gstart || 0); return; }
   const cv = e.target.closest('[data-carview]'); if (cv) { e.preventDefault(); carCredits().then((cs) => cs.length && openCarViewer(cs, +cv.dataset.carview || 0)); return; }
   const s = e.target.closest('[data-rscroll]');
   if (s) { const row = s.parentElement.querySelector('.routes'); row.scrollBy({ left: +s.dataset.rscroll * row.clientWidth * 0.8, behavior: 'smooth' }); }
@@ -632,10 +632,10 @@ export async function renderInvoice(main, id) {
 export async function renderCredits(main) {
   main.innerHTML = '<div class="wrap"><h1 class="sec-title">Photo credits</h1><p class="sec-sub">Car photos are our own. Destination photos are used under free Creative Commons licences – we thank the photographers.</p><div id="crd"><span class="spinner"></span></div></div>';
   const [car, routes] = await Promise.all([carCredits(), routePhotos()]);
-  const row = (x, dir) => `<tr><td><img src="/img/${dir}/${esc(x.file.replace('.webp', '-s.webp'))}" alt="" loading="lazy" class="cr-thumb"></td><td><b>${esc(x.caption)}</b>${x.edited ? `<br><span class="small muted">Edited by Shubh-Travel: ${esc(x.edited)}</span>` : ''}</td>
+  const row = (x, dir, open) => `<tr><td><button type="button" class="cr-open" ${open} aria-label="Open ${esc(x.caption)} large"><img src="/img/${dir}/${esc(x.file.replace('.webp', '-s.webp'))}" alt="" loading="lazy" class="cr-thumb"><span aria-hidden="true">🔍</span></button></td><td><b>${esc(x.caption)}</b>${x.edited ? `<br><span class="small muted">Edited by Shubh-Travel: ${esc(x.edited)}</span>` : ''}</td>
     <td>${x.source ? `<a href="${esc(x.source)}" target="_blank" rel="noopener">${esc(x.author)}</a>` : esc(x.author)}</td><td>${x.licenseUrl ? `<a href="${esc(x.licenseUrl)}" target="_blank" rel="noopener">${esc(x.license)}</a>` : esc(x.license)}</td></tr>`;
   const table = (rows) => `<div class="card tbl-wrap" style="padding:0"><table class="tbl"><thead><tr><th></th><th>Photo</th><th>Photographer (source)</th><th>Licence</th></tr></thead><tbody>${rows}</tbody></table></div>`;
-  $('#crd').innerHTML = `<h2 class="mb">Our car</h2>${table(car.map((x) => row(x, 'car')).join(''))}
-    <h2 class="mt2 mb">Destinations</h2>${table(Object.values(routes).flat().map((x) => row(x, 'routes')).join(''))}
+  $('#crd').innerHTML = `<h2 class="mb">Our car</h2>${table(car.map((x, n) => row(x, 'car', `data-carview="${n}"`)).join(''))}
+    <h2 class="mt2 mb">Destinations</h2>${table(Object.entries(routes).flatMap(([k, list]) => list.map((x, n) => row(x, 'routes', `data-gallery="${esc(k)}" data-gstart="${n}"`))).join(''))}
     <p class="small muted mt">Car photos: our own Shubh-Travel cab (© Shubh Collection). Destination photos via Wikimedia Commons; edited photos are shared under the same licence as the original.</p>`;
 }
