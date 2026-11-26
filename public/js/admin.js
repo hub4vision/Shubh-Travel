@@ -24,12 +24,13 @@ export function renderAdmin(main, params) {
       <button data-t="companies" class="${tab === 'companies' ? 'on' : ''}">Companies (B2B)</button>
       <button data-t="partners" class="${tab === 'partners' ? 'on' : ''}">Partners & drivers</button>
       ${isOwner() ? `<button data-t="visitors" class="${tab === 'visitors' ? 'on' : ''}">📊 Visitors</button>` : ''}
+      <button data-t="assistant" class="${tab === 'assistant' ? 'on' : ''}">🤖 Assistant</button>
       <button data-t="security" class="${tab === 'security' ? 'on' : ''}">${isOwner() ? 'Staff & security' : 'My account'}</button>
     </div><div id="tabBody"></div></div>`;
   $('#logout').onclick = () => { store.del('adminToken'); store.del('adminUser'); renderAdmin(main, params); };
   $$('[data-t]').forEach((b) => b.onclick = () => { location.hash = `#/admin?tab=${b.dataset.t}`; });
   loadStats();
-  ({ bookings: tabBookings, track: tabTrack, fleet: tabFleet, companies: tabCompanies, partners: tabPartners, visitors: tabVisitors, security: tabSecurity }[tab] || tabBookings)($('#tabBody'), params);
+  ({ bookings: tabBookings, track: tabTrack, fleet: tabFleet, companies: tabCompanies, partners: tabPartners, visitors: tabVisitors, assistant: tabAssistant, security: tabSecurity }[tab] || tabBookings)($('#tabBody'), params);
 }
 
 function handleAuth(e, main) {
@@ -273,6 +274,38 @@ async function tabFleet(el) {
 }
 
 // ---------- staff & security ----------
+// ---------- Office AI assistant (Claude, read-only tools on the server) ----------
+const aiConvo = [];
+const aiHtml = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').split('\n').map((l) => (/^\s*[-•*] /.test(l) ? `<li>${l.replace(/^\s*[-•*] /, '')}</li>` : /^#{1,4} /.test(l) ? `<h4>${l.replace(/^#{1,4} /, '')}</h4>` : l ? `<p>${l}</p>` : '')).join('').replace(/(<li>.*?<\/li>)+/g, (m) => `<ul>${m}</ul>`);
+function tabAssistant(el) {
+  const quick = ['What needs action right now?', 'Give me today\'s summary', 'Which payments are waiting for verification?', 'Trips in the next 24 hours without a cab?', 'New partner applications to review?', ...(isOwner() ? ['How many visitors this week and from where?'] : []), 'Draft a WhatsApp message to a customer whose cab is 15 minutes late'];
+  el.innerHTML = `<div class="card mt ai-box"><div class="row between mb"><div><h2>🤖 Office assistant</h2><p class="small muted">Ask in plain English or Hindi. It reads bookings, payments, partners, fleet${isOwner() ? ' and visitors' : ''} – it cannot change anything; it tells you what to do.</p></div><button type="button" class="btn btn-sm btn-ghost" id="aiNew">New chat</button></div>
+    <div class="ai-log" id="aiLog" role="log" aria-live="polite">${aiConvo.map((m) => `<div class="ai-msg ${m.role}">${m.role === 'user' ? esc(m.text) : aiHtml(m.text)}</div>`).join('')}</div>
+    <div class="ai-quick">${quick.map((q) => `<button type="button" class="chip" data-aiq="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+    <form id="aiForm" class="row mt" style="gap:8px"><input id="aiIn" maxlength="1500" placeholder="e.g. Which bookings tomorrow are still unpaid?" autocomplete="off" style="flex:1"><button class="btn">Ask</button></form>
+    <p class="small muted mt">Uses the Claude AI service; customer phone numbers are masked before anything is sent. Every question is recorded in the audit log.</p></div>`;
+  const logEl = $('#aiLog', el), input = $('#aiIn', el);
+  const add = (role, html) => { const d = document.createElement('div'); d.className = `ai-msg ${role}`; d.innerHTML = html; logEl.appendChild(d); logEl.scrollTop = logEl.scrollHeight; return d; };
+  logEl.scrollTop = logEl.scrollHeight;
+  const ask = async (q) => {
+    q = q.trim(); if (!q) return;
+    aiConvo.push({ role: 'user', text: q }); add('user', esc(q));
+    const wait = add('assistant', '<span class="chat-typing"><i></i><i></i><i></i></span> <span class="small muted">checking the data…</span>');
+    const btn = $('#aiForm button', el); busy(btn, true, '…');
+    try {
+      const r = await api('/api/admin/ai', { method: 'POST', admin: true, body: { messages: aiConvo } });
+      aiConvo.push({ role: 'assistant', text: r.reply }); wait.innerHTML = aiHtml(r.reply);
+    } catch (e) {
+      aiConvo.pop(); if (handleAuth(e)) return;
+      wait.innerHTML = `<div class="alert err small">${esc(e.message)}</div>`;
+    } finally { busy(btn, false); logEl.scrollTop = logEl.scrollHeight; }
+  };
+  $('#aiForm', el).onsubmit = (e) => { e.preventDefault(); const q = input.value; input.value = ''; ask(q); };
+  $$('[data-aiq]', el).forEach((b) => b.onclick = () => ask(b.dataset.aiq));
+  $('#aiNew', el).onclick = () => { aiConvo.length = 0; tabAssistant(el); };
+  input.focus();
+}
+
 // ---------- Visitors (owner only): views, visitors, time on site, countries, devices, IPs ----------
 const dur = (ms) => { const s = Math.round((ms || 0) / 1000); if (s < 60) return `${s}s`; const m = Math.floor(s / 60); if (m < 60) return `${m}m ${s % 60}s`; return `${Math.floor(m / 60)}h ${m % 60}m`; };
 const istDT = (ts) => (ts ? new Date(ts.replace(' ', 'T') + 'Z').toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');

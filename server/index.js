@@ -392,6 +392,7 @@ app.get('/api/config', (req, res) => {
     rateCard: rc,
     places: geo.PLACES.map(({ name, city, lat, lng, airport }) => ({ name, city, lat, lng, airport: !!airport })),
     otpDevMode: cfg.showOtp,
+    ai: { chat: !!process.env.ANTHROPIC_API_KEY },
   });
 });
 
@@ -1331,6 +1332,7 @@ app.get('/api/admin/track/:number', requireAdmin, (req, res) => {
 // ---------- static PWA ----------
 // Fleet partners ("Attach your car") and drivers ("Drive with us"): applications, strict rules, review stages
 require('./analytics').register(app, { db, rateLimit, requireOwner });
+require('./ai').register(app, { db, cfg, geo, parseTrip, quote, getBooking, hydrate, rateLimit, requireAdmin, audit, bad, wrap, STATUS_LABELS });
 require('./partners').register(app, { db, cfg, sec, V, issueOtp, checkOtp, sendToPhone, sendEmail, rateLimit, requireAdmin, audit, bad, HttpError, wrap, encPII, decPII, phoneHash, dataDir, geo });
 
 // Production serves the minified bundle (public/dist/app.min.js, built with `npm run build`) and never the readable

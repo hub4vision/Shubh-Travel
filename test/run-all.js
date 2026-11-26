@@ -34,6 +34,7 @@ function run(name, file, args) {
 
   const simple = [['business scenarios (all trip types)', 'business-test.js'], ['passengers & children', 'pax-test.js'], ['stops', 'stops-test.js'], ['partners (fleet + drivers)', 'partner-test.js'], ['B2B / rental / extras', 'b2b-test.js']];
   for (const [name, file] of simple) { if (!fs.existsSync(path.join(ROOT, 'test', 'integration', file))) continue; const s = await server(); results.push(run(name, file, [s.url])); }
+  { const mock = 3402; const a = await server({ ANTHROPIC_API_KEY: 'test', ANTHROPIC_BASE_URL: `http://localhost:${mock}` }), n = await server({ ANTHROPIC_API_KEY: '' }); results.push(run('AI chat + office assistant (mock Claude)', 'ai-test.js', [a.url, n.url, String(mock)])); }
   { const s = await server(); results.push(run('invoice (GST, SAC, place of supply)', 'inv-test.js', [s.url, s.log])); }
   { const s = await server(); results.push(run('accounts & login', 'acct-test.js', [s.url, s.dir])); }
   { const s = await server(); results.push(run('security', 'sec-test.js', [ROOT, s.url, s.dir])); }

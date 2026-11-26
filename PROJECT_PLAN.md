@@ -27,6 +27,7 @@ _Last updated: 23 Nov 2026 · keep this file current after every change (see CLA
 | Help chat | Automatic answers from site data (English, Hinglish, Hindi words); **voice questions** 🎤 (English / हिं) with spoken answers; 📞 Call button and call offer when it can't answer | ✅ Live |
 | Website | Home fare form with tabs (One way · Round trip · Airport · Hourly); on phones the form sits higher and floating buttons don't cover it; login page explains why; helpful 404 | ✅ Live |
 | Website | Popular route photo slider + gallery (free-licence photos), included/excluded box, floating Call/WhatsApp, automatic help chat, real Dzire photos (2026 model main photo, new-model gallery, commercial taxi), centred header | ✅ Live |
+| AI | **Claude Opus 5.5** (Anthropic API, `server/ai.js`): customer help chat answers in English/Hindi with LIVE fares (`get_fare_quote` → our fare engine) and booking status (ID + last 4 digits), "Book this trip" button fills the booking form; **🤖 Assistant** tab in the Office dashboard with read-only tools (to-do summary, bookings, partners, fleet, visitors for owner), phones masked, audited. Refusal fallback, prompt caching, rate limits + daily cap; falls back to automatic answers when off/unavailable | 🟡 Built – switch on with ANTHROPIC_API_KEY |
 | Analytics | Own visitor tracking (no Google Analytics): page views, visitors (new/returning), visits, time on site (visible time), bounce, live now, by day/hour, countries, pages, devices, browsers, systems, referrers, IP addresses, recent visits with path. Owner-only **📊 Visitors** tab in #/admin; office staff and bots not counted; secret links cut from paths; kept 180 days | ✅ Built |
 | Docs | Corporate contract draft (Claude Doc), project & security report artifact | ✅ Draft |
 
@@ -40,7 +41,8 @@ _Last updated: 23 Nov 2026 · keep this file current after every change (see CLA
 - [ ] **Move to Hostinger VPS (domain already on Hostinger, 23 Nov 2026):** owner buys VPS KVM 1 (India, Ubuntu 24.04) + domain shubh-travel.com, adds the deploy SSH key; then Claude runs `scripts/deploy/setup-vps.sh` – see `HOSTING.md`. Fixes the Render free-plan data wipe.
 - [x] GitHub repo made **private** (23 Nov 2026); Render pulls it via the Render GitHub App (access to Shubh-Travel only) + the owner's GitHub deploy credential in Render account settings.
 - [ ] **Make the repo private again** once deploys don't depend on Render's GitHub link (move to the Hostinger VPS with a deploy key, or a permanent GitHub credential in Render → Account settings → Git Deployment Credentials). While public, the source code (not secrets) is visible to anyone.
-- [ ] Privacy policy must mention visitor analytics (IP address, device, pages, kept 180 days). Visitor data resets on each Render deploy until the move to the VPS.
+- [ ] **Switch on AI:** create an Anthropic API key (console.anthropic.com, add billing) → Render → Environment → `ANTHROPIC_API_KEY`. Optional `AI_DAILY_LIMIT` (default 1500 requests/day). Cost ≈ ₹1–2 per chat message on Claude Opus 5.5.
+- [ ] Privacy policy must mention AI chat (questions are processed by Anthropic) and visitor analytics (IP address, device, pages, kept 180 days). Visitor data resets on each Render deploy until the move to the VPS.
 - [ ] set real SMTP (email OTP/receipts) and Meta WhatsApp tokens.
 - [ ] Udyam (MSME) registration – helps the 45-day payment rule with corporates.
 - [ ] Browser tab title still says "Dzire Cab Booking" (owner to decide).
@@ -71,6 +73,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 26 Nov 2026 | AI: Claude-powered help chat (live fare + booking status tools, Book-this-trip) and Office AI assistant (read-only tools); off until ANTHROPIC_API_KEY is set; 24 new tests against a mock Claude API (397 checks total) |
 | 26 Nov 2026 | SEO landing pages: price list redesigned (no overflow – the wide admin table style had a 760 px minimum), prices right-aligned in brand colour, "Book →" button on every popular route |
 | 26 Nov 2026 | Photo credits page: click any photo to open it large in the viewer (arrows, zoom, ✕ close / Esc / click outside) |
 | 26 Nov 2026 | Full live review (16 pages: no script errors, broken images or overflow; every trip type quoted and booked); fixed Our Car main photo still requesting the old dzire-1 name; dummy test data tool (docs/tools/seed-dummy.js) |

@@ -1,6 +1,8 @@
-// Automatic help chat: answers common questions instantly from the website's own data (rate card, routes, contacts).
-// No AI service and no data leaves the browser. Anything it cannot answer goes to WhatsApp / phone.
-import { esc, inr, state } from './core.js';
+// Help chat. With the AI switched on (server has ANTHROPIC_API_KEY) questions go to our /api/ai/chat (Claude, live fares
+// and booking status via tools). Otherwise – or if the AI is unavailable – it answers instantly from the website's own
+// data (rate card, routes, contacts) without any AI. Anything it cannot answer goes to WhatsApp / phone.
+import { esc, inr, state, api } from './core.js';
+import { prefillTrip } from './booking.js';
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -75,22 +77,39 @@ export function initChat() {
   root.className = 'chat';
   root.innerHTML = `<button type="button" class="chat-open" aria-label="Open help chat" aria-expanded="false">💬<span>Ask us</span></button>
     <section class="chat-panel" hidden aria-label="Help chat">
-      <header><div><b>${esc(b.name)} assistant</b><span>Type or 🎤 speak · automatic replies</span></div>
+      <header><div><b>${esc(b.name)} assistant</b><span>${state.config.ai?.chat ? 'AI assistant · live fares · type or 🎤 speak' : 'Type or 🎤 speak · automatic replies'}</span></div>
         <div class="row" style="gap:6px"><a class="chat-call" href="tel:${esc(b.phone.replace(/[^+\d]/g, ''))}" aria-label="Call ${esc(b.phone)}">📞 Call</a><button type="button" class="chat-x" aria-label="Close chat">✕</button></div></header>
       <div class="chat-log" role="log" aria-live="polite"></div>
       <div class="chat-chips"></div>
-      <form class="chat-form">${SR ? '<button type="button" class="chat-mic" aria-label="Ask by voice" title="Ask by voice">🎤</button><button type="button" class="chat-lang" title="Voice language" aria-label="Voice language: English">EN</button>' : ''}<input maxlength="200" placeholder="Type your question…" aria-label="Your question" autocomplete="off"><button class="btn btn-sm" aria-label="Send">Send</button></form>
+      <form class="chat-form">${SR ? '<button type="button" class="chat-mic" aria-label="Ask by voice" title="Ask by voice">🎤</button><button type="button" class="chat-lang" title="Voice language" aria-label="Voice language: English">EN</button>' : ''}<input maxlength="500" placeholder="Type your question…" aria-label="Your question" autocomplete="off"><button class="btn btn-sm" aria-label="Send">Send</button></form>
     </section>`;
   document.body.appendChild(root);
   const panel = root.querySelector('.chat-panel'), log = root.querySelector('.chat-log'), chips = root.querySelector('.chat-chips'), input = root.querySelector('input'), openBtn = root.querySelector('.chat-open');
   const add = (html, who) => { const d = document.createElement('div'); d.className = 'msg ' + who; d.innerHTML = html; log.appendChild(d); log.scrollTop = log.scrollHeight; };
   const setChips = (list) => { chips.innerHTML = list.map((x) => `<button type="button">${esc(x)}</button>`).join(''); };
-  let lang = 'en-IN';
-  const ask = (q, byVoice = false) => {
-    q = q.trim(); if (!q) return;
+  let lang = 'en-IN', aiOn = !!state.config.ai?.chat, busy = false;
+  const convo = [];   // text-only history sent to the AI (last 16 turns kept on the server side)
+  const rule = (q, byVoice) => { const a = answer(q); setTimeout(() => { add(a.html, 'bot'); setChips(a.chips); if (byVoice) speak(a.html, lang); }, 250); };
+  const ask = async (q, byVoice = false) => {
+    q = q.trim(); if (!q || busy) return;
     add(esc(q) + (byVoice ? ' <span class="small">🎤</span>' : ''), 'me');
-    const a = answer(q);
-    setTimeout(() => { add(a.html, 'bot'); setChips(a.chips); if (byVoice) speak(a.html, lang); }, 250);
+    if (!aiOn) return rule(q, byVoice);
+    convo.push({ role: 'user', text: q });
+    busy = true; add('<span class="chat-typing" aria-label="Typing"><i></i><i></i><i></i></span>', 'bot typing');
+    try {
+      const r = await api('/api/ai/chat', { method: 'POST', body: { messages: convo } });
+      log.querySelector('.typing')?.remove();
+      convo.push({ role: 'assistant', text: r.reply });
+      const html = esc(r.reply).replace(/\n/g, '<br>') + (r.trip ? `<div class="chat-trip"><span class="small">${esc(r.trip.summary)}</span><button type="button" class="btn btn-sm" data-booktrip>Book this trip →</button></div>` : '');
+      add(html, 'bot');
+      if (r.trip) log.lastElementChild.querySelector('[data-booktrip]').onclick = () => { const { summary, ...t } = r.trip; prefillTrip(t); location.hash = '#/book'; toggle(false); };
+      setChips([]);
+      if (byVoice) speak(esc(r.reply), lang);
+    } catch {
+      log.querySelector('.typing')?.remove(); convo.pop();
+      aiOn = false;   // AI unavailable – continue with automatic answers
+      rule(q, byVoice);
+    } finally { busy = false; }
   };
   // Voice: the browser's speech recognition (Chrome / Edge / Android; the browser maker converts speech to text)
   const mic = root.querySelector('.chat-mic');
