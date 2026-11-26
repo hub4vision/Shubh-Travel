@@ -110,6 +110,7 @@ async function openGallery(routeKey) {
 
 document.addEventListener('click', (e) => {
   const g = e.target.closest('[data-gallery]'); if (g) { openGallery(g.dataset.gallery); return; }
+  const cv = e.target.closest('[data-carview]'); if (cv) { e.preventDefault(); carCredits().then((cs) => cs.length && openCarViewer(cs, +cv.dataset.carview || 0)); return; }
   const s = e.target.closest('[data-rscroll]');
   if (s) { const row = s.parentElement.querySelector('.routes'); row.scrollBy({ left: +s.dataset.rscroll * row.clientWidth * 0.8, behavior: 'smooth' }); }
 });

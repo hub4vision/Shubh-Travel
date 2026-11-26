@@ -71,6 +71,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 26 Nov 2026 | Corporate page car photo opens the same photo viewer (all 6 photos, arrows, zoom) – any element with data-carview does |
 | 26 Nov 2026 | Photo viewers (car + destinations): zoom in/out (− + ⤢ buttons, mouse wheel, double-click/double-tap, pinch), drag to move a zoomed photo, swipe for next photo |
 | 26 Nov 2026 | Car photos renamed dzire-N → cab-N so browsers that cached the old Wikimedia photos (7-day image cache) load the owner's new photos. Rule: give replaced images a new file name |
 | 26 Nov 2026 | Our Car: Shubh-Travel door branding on the two side photos; click a car photo to open a large viewer with ← → arrows, thumbnails, keyboard and swipe |
