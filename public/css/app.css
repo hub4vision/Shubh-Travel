@@ -376,6 +376,15 @@ dialog .dlg-b{padding:18px;max-height:75vh;overflow:auto}
 .gal-x{border:0;background:#f1f0fb;border-radius:50%;width:36px;height:36px;font-size:1rem;cursor:pointer}
 .gal-main{position:relative;border-radius:12px;overflow:hidden;background:#111;height:min(62vh,600px)}
 .cr-open{position:relative;display:block;padding:0;border:0;background:none;cursor:zoom-in;border-radius:8px}.cr-open span{position:absolute;right:4px;bottom:4px;font-size:.7rem;background:#000a;border-radius:999px;padding:2px 5px;line-height:1}.cr-open:hover img{outline:2px solid var(--p)}
+/* SEO landing pages: price list that never overflows its card */
+.seo-grid{align-items:start}.seo-grid>.card{margin-top:0}.logo span{white-space:nowrap}
+.price-list{display:grid;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.pl-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid var(--line);font-size:.92rem}
+.pl-row:last-child{border-bottom:0}.pl-row:nth-child(even){background:#fafaff}
+.pl-k{min-width:0;overflow-wrap:anywhere}.pl-v{font-weight:800;color:var(--p);white-space:nowrap;text-align:right}
+.pl-tag{font-size:.7rem;color:var(--mut);background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:1px 7px;margin-left:4px;white-space:nowrap}
+.pl-go{font-size:.8rem;font-weight:700;color:#fff;background:var(--p);border-radius:999px;padding:5px 11px;white-space:nowrap}.pl-go:hover{background:var(--p2)}
+.pl-row:not(:has(.pl-go)){grid-template-columns:minmax(0,1fr) auto}
 .zoomable{cursor:zoom-in}.car-main{position:relative}.zoom-hint{position:absolute;right:10px;top:10px;background:#000a;color:#fff;font-size:.75rem;padding:4px 10px;border-radius:999px;pointer-events:none}
 .gal-main .gal-photo{width:100%;height:100%;object-fit:contain;display:block;transform-origin:center;transition:transform .12s ease-out;user-select:none;-webkit-user-drag:none}
 .gal-main{touch-action:none;cursor:zoom-in}.gal-main.zoomed{cursor:grab}.gal-main.zoomed:active{cursor:grabbing}
