@@ -81,6 +81,38 @@ function fillCarCredits() {
 }
 const carPhoto = (n = 0, extra = '') => `<figure class="car-photo ${extra}"><img src="/img/car/dzire-${n + 1}.webp" alt="Maruti Suzuki Dzire" loading="lazy"><figcaption class="small muted" data-carcredit="${n}"></figcaption></figure>`;
 
+// Full-screen photo viewer for the car photos: large image, ← → arrows, thumbnails, keyboard and swipe
+function openCarViewer(cs, start = 0) {
+  let i = start;
+  const dlg = document.createElement('div');
+  dlg.className = 'gal'; dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true'); dlg.setAttribute('aria-label', 'Photos of our car');
+  const arrow = (dir, d) => `<button type="button" class="gal-arrow ${dir}" data-cstep="${dir === 'l' ? -1 : 1}" aria-label="${dir === 'l' ? 'Previous' : 'Next'} photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+  dlg.innerHTML = `<div class="gal-box">
+    <div class="gal-head"><div><div class="small muted">Our car</div><b>${esc(state.config.car.name)}</b> <span class="small muted">· real photos of our Shubh-Travel cab</span></div>
+      <div class="row"><a class="btn btn-sm" href="#/book" data-cclose>Book this car →</a><button type="button" class="gal-x" data-cclose aria-label="Close">✕</button></div></div>
+    <div class="gal-main">${arrow('l', 'M15 5l-7 7 7 7')}<img class="gal-photo" alt="">${arrow('r', 'M9 5l7 7-7 7')}</div>
+    <div class="gal-cap"></div>
+    <div class="gal-thumbs">${cs.map((p, n) => `<button type="button" data-ci="${n}" aria-label="${esc(p.caption)}"><img src="/img/car/${esc(p.file.replace('.webp', '-s.webp'))}" alt="" loading="lazy"></button>`).join('')}</div></div>`;
+  const show = (n) => {
+    i = (n + cs.length) % cs.length; const p = cs[i], im = dlg.querySelector('.gal-photo');
+    im.src = '/img/car/' + p.file; im.alt = p.caption;
+    dlg.querySelector('.gal-cap').innerHTML = `<b>${esc(p.caption)}</b> <span class="small muted">· ${i + 1}/${cs.length}</span>`;
+    dlg.querySelectorAll('[data-ci]').forEach((b) => b.classList.toggle('on', +b.dataset.ci === i));
+  };
+  const close = () => { dlg.remove(); document.removeEventListener('keydown', key); };
+  const key = (e) => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowRight') show(i + 1); else if (e.key === 'ArrowLeft') show(i - 1); };
+  dlg.addEventListener('click', (e) => {
+    if (e.target === dlg || e.target.closest('[data-cclose]')) return close();
+    const s = e.target.closest('[data-cstep]'); if (s) return show(i + +s.dataset.cstep);
+    const t = e.target.closest('[data-ci]'); if (t) show(+t.dataset.ci);
+  });
+  let x0 = null;
+  dlg.querySelector('.gal-main').addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+  dlg.querySelector('.gal-main').addEventListener('touchend', (e) => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 40) show(i + (dx < 0 ? 1 : -1)); x0 = null; });
+  document.addEventListener('keydown', key);
+  document.body.appendChild(dlg); show(start); dlg.querySelector('.gal-x').focus();
+}
+
 // ---------- Home ----------
 export function renderHome(main) {
   const c = state.config;
@@ -234,10 +266,14 @@ export function renderFleet(main) {
     box.innerHTML = cs.map((p, n) => `<button type="button" data-carthumb="${n}" class="${n ? '' : 'on'}" title="${esc(p.caption)}" aria-label="${esc(p.caption)}"><img src="/img/car/${esc(p.file.replace('.webp', '-s.webp'))}" alt="" loading="lazy"></button>`).join('');
     box.querySelectorAll('img').forEach((im) => { im.onerror = () => im.closest('button')?.remove(); });
     const mainImg = main.querySelector('.car-main img');
+    let cur = 0;
+    mainImg.classList.add('zoomable'); mainImg.title = 'Click to see large photos';
+    mainImg.insertAdjacentHTML('afterend', '<span class="zoom-hint" aria-hidden="true">🔍 Tap to enlarge</span>');
+    mainImg.onclick = () => openCarViewer(cs, cur);
     mainImg.onerror = () => { if (!/dzire-1\.webp$/.test(mainImg.src)) { mainImg.src = '/img/car/dzire-1.webp'; main.querySelector('.car-main [data-carcredit]').dataset.carcredit = 0; fillCarCredits(); } };
     box.onclick = (e) => {
       const b = e.target.closest('[data-carthumb]'); if (!b) return;
-      const n = +b.dataset.carthumb, fig = main.querySelector('.car-main');
+      const n = +b.dataset.carthumb, fig = main.querySelector('.car-main'); cur = n;
       fig.querySelector('img').src = '/img/car/' + cs[n].file; fig.querySelector('img').alt = 'Maruti Suzuki Dzire – ' + cs[n].caption;
       fig.querySelector('[data-carcredit]').dataset.carcredit = n; fillCarCredits();
       box.querySelectorAll('[data-carthumb]').forEach((x) => x.classList.toggle('on', x === b));
