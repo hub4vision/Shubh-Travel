@@ -393,6 +393,7 @@ app.get('/api/config', (req, res) => {
     places: geo.PLACES.map(({ name, city, lat, lng, airport }) => ({ name, city, lat, lng, airport: !!airport })),
     otpDevMode: cfg.showOtp,
     ai: { chat: !!process.env.ANTHROPIC_API_KEY },
+    engine: require('./corebridge').enabled() ? 'core' : 'js',
   });
 });
 
