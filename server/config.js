@@ -30,7 +30,7 @@ module.exports = {
   liveLeadMin: Number(env.LIVE_LINK_LEAD_MIN || 20),
   // Owner's mobile/email that also receive every live tracking link (defaults: business phone/email)
   ownerAlertPhone: env.OWNER_ALERT_PHONE || '',
-  ownerAlertEmail: env.OWNER_ALERT_EMAIL || '',
+  ownerAlertEmail: env.OWNER_ALERT_EMAIL || 'contact.shubhtravel@gmail.com',
   // WhatsApp Cloud API directly from Meta (recommended: no reseller fee). Needs approved templates:
   //  live link (utility, 4 body variables: booking ID, cab, pickup time, link) and OTP (authentication, copy-code button).
   whatsappMeta: {
@@ -54,7 +54,7 @@ module.exports = {
     phone: env.BUSINESS_PHONE || '+91-9599054417',
     whatsapp: env.BUSINESS_WHATSAPP || '919870351963',   // WhatsApp Business line (OTP sender once registered with Meta + "WhatsApp us" contact)
     officePhone: env.OFFICE_PHONE || '+91 120 3679127',   // office landline (Get in touch / account); bookings still use `phone`
-    email: env.BUSINESS_EMAIL || 'infoShubhCollection@gmail.com',
+    email: env.BUSINESS_EMAIL || 'contact.shubhtravel@gmail.com',
     address: env.BUSINESS_ADDRESS || 'Tower B, 5th Avenue, Near City Plaza, Gaur City, Sector-4, Greater Noida West, Gautam Buddha Nagar, Uttar Pradesh – 201306',
     gstin: env.BUSINESS_GSTIN || '09DHZPS2415A1Z2',
     upiName: env.UPI_NAME || 'Shubh-Travel',
@@ -96,7 +96,7 @@ module.exports = {
     port: Number(env.SMTP_PORT || 587),
     user: env.SMTP_USER || '',
     pass: env.SMTP_PASS || '',
-    from: env.SMTP_FROM || 'Shubh-Travel <no-reply@shubhtravel.example>',
+    from: env.SMTP_FROM || 'Shubh-Travel <contact.shubhtravel@gmail.com>',
   },
 
   // Rate card. All amounts in INR. Edit here (or via env) to change pricing.
