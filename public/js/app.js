@@ -82,7 +82,8 @@ async function boot() {
   catch (e) { main.innerHTML = `<div class="wrap"><div class="alert err">Could not reach the server. ${esc(e.message)}</div></div>`; return; }
   const b = state.config.business;
   const tel = 'tel:' + b.phone.replace(/[^+\d]/g, '');
-  $('#callBtn').href = tel; $('#footPhone').href = tel; $('#footPhoneT').textContent = b.phone;
+  const office = b.officePhone || b.phone; // Get in touch shows the office line; Call-to-Book keeps the answered mobile
+  $('#callBtn').href = tel; $('#footPhone').href = 'tel:' + office.replace(/[^+\d]/g, ''); $('#footPhoneT').textContent = office;
   $('#footMail').href = 'mailto:' + b.email; $('#footMailT').textContent = b.email;
   $('#footWa').href = 'https://wa.me/' + b.whatsapp; $('#footWaT').textContent = '+' + String(b.whatsapp).replace(/^(\d{2})(\d{5})(\d{5})$/, '$1 $2 $3'); $('#footTag').textContent = b.tagline;
   if (b.address) { $('#footAddrT').textContent = b.address; $('#footAddr').href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(b.address); }

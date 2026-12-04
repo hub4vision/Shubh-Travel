@@ -126,11 +126,11 @@ export function renderLogin(main, params) {
 export async function renderAccount(main) {
   const u = custUser();
   if (!u) { location.hash = '#/login?next=/account'; return; }
-  main.innerHTML = `<div class="wrap" style="max-width:720px"><h1 class="sec-title">My account</h1>
+  main.innerHTML = `<div class="wrap" style="max-width:880px"><h1 class="sec-title">My account</h1>
     <div class="grid g2">
       <div class="card"><h3 class="mb">Profile</h3><dl class="kv"><dt>Name</dt><dd>${esc(u.name)}</dd><dt>Mobile</dt><dd>${esc(u.phone)}</dd><dt>Email</dt><dd>${esc(u.email)}</dd></dl>
         <div class="row mt"><a class="btn btn-sm" href="#/my">My bookings</a><a class="btn btn-sm btn-ghost" href="#/book">Book a cab</a>${u.company ? `<a class="btn btn-sm btn-ghost" href="#/company">🏢 ${esc(u.company.name)}</a>` : ''}</div>
-        <p class="small muted mt">To change your mobile or email, call ${esc(state.config.business.phone)}.</p></div>
+        <p class="small muted mt">To change your mobile or email, call ${esc(state.config.business.officePhone || state.config.business.phone)}.</p></div>
       <form class="card" id="pf"><h3 class="mb">Change password</h3>
         <label class="f">Current password<input name="current" type="password" required autocomplete="current-password"></label>
         <label class="f">New password<input name="next" type="password" required minlength="8" autocomplete="new-password"><span class="hint">${PW_RULE} You will stay logged in here; other devices are logged out.</span></label>

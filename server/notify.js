@@ -20,9 +20,10 @@ async function sendSms(phone, message) {
   } catch (e) { console.error('SMS failed', e.message); return { channel: 'sms', delivered: false, mode: 'gateway' }; }
 }
 
-async function sendEmail(to, subject, text) {
-  if (!transporter) { console.log(`[EMAIL:console] ${to}: ${subject} — ${text}`); return { channel: 'email', delivered: false, mode: 'console' }; }
-  try { await transporter.sendMail({ from: smtp.from, to, subject, text }); return { channel: 'email', delivered: true, mode: 'smtp' }; }
+// opts: { html, attachments:[{filename, content, contentType}] } — optional, for richer mails like the refund note.
+async function sendEmail(to, subject, text, opts = {}) {
+  if (!transporter) { console.log(`[EMAIL:console] ${to}: ${subject} — ${text}${opts.attachments?.length ? ` [+${opts.attachments.length} attachment]` : ''}`); return { channel: 'email', delivered: false, mode: 'console' }; }
+  try { await transporter.sendMail({ from: smtp.from, to, subject, text, ...(opts.html ? { html: opts.html } : {}), ...(opts.attachments ? { attachments: opts.attachments } : {}) }); return { channel: 'email', delivered: true, mode: 'smtp' }; }
   catch (e) { console.error('Email failed', e.message); return { channel: 'email', delivered: false, mode: 'smtp' }; }
 }
 

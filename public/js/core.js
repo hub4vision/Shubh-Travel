@@ -30,6 +30,17 @@ export async function api(path, { method = 'GET', body, admin } = {}) {
   return data;
 }
 
+// Like api(), but returns the raw response text (for endpoints that return HTML, e.g. the refund note).
+export async function apiText(path, { admin } = {}) {
+  const headers = {};
+  const ct = store.get('custToken'); if (ct) headers['X-Customer-Token'] = ct;
+  const at = admin ? store.get('adminToken') : null; if (at) headers.Authorization = 'Bearer ' + at;
+  const res = await fetch(path, { headers });
+  const text = await res.text();
+  if (!res.ok) { let msg = `Request failed (${res.status})`; try { msg = JSON.parse(text).error || msg; } catch { /* not json */ } const e = new Error(msg); e.status = res.status; throw e; }
+  return text;
+}
+
 // Customer session (login with password). The token is signed by the server and expires in 30 days.
 export const custUser = () => (store.get('custToken') ? store.get('custUser') : null);
 export function setCust(token, user) { store.set('custToken', token); store.set('custUser', user); store.del('bookings'); updateAcctLink(); }

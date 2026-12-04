@@ -111,6 +111,17 @@ addCol('bookings', 'extra_status', "TEXT NOT NULL DEFAULT 'none'"); // none | du
 addCol('bookings', 'extra_invoice_no', 'TEXT');
 addCol('bookings', 'extra_invoice_at', 'TEXT');
 
+// Cancellation & refund: fee kept, amount refunded to the source, status and a refund-note (credit note) number
+addCol('bookings', 'cancelled_at', 'TEXT');
+addCol('bookings', 'cancellation_fee', 'INTEGER NOT NULL DEFAULT 0');
+addCol('bookings', 'refund_amount', 'INTEGER NOT NULL DEFAULT 0');
+addCol('bookings', 'refund_status', "TEXT NOT NULL DEFAULT 'none'"); // none | processing | refunded | manual | failed
+addCol('bookings', 'refund_mode', 'TEXT');   // how it is / will be returned (e.g. "Razorpay", "UPI to shubhcollection@ybl")
+addCol('bookings', 'refund_ref', 'TEXT');    // gateway refund id or manual UTR
+addCol('bookings', 'refund_no', 'TEXT');     // refund-note / credit-note number
+addCol('bookings', 'refund_at', 'TEXT');     // when the refund note was issued
+addCol('bookings', 'refunded_at', 'TEXT');   // when the money actually went back
+
 // B2B: corporate accounts. Employees are linked by mobile (HMAC hash); company bookings are billed monthly.
 db.exec(`
 CREATE TABLE IF NOT EXISTS companies (

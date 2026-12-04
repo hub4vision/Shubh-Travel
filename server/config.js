@@ -53,6 +53,7 @@ module.exports = {
     tagline: 'Safe, GPS-tracked cabs across Delhi NCR',
     phone: env.BUSINESS_PHONE || '+91-9599054417',
     whatsapp: env.BUSINESS_WHATSAPP || '919599054417',
+    officePhone: env.OFFICE_PHONE || '+91 120 3679127',   // office landline (Get in touch / account); bookings still use `phone`
     email: env.BUSINESS_EMAIL || 'infoShubhCollection@gmail.com',
     address: env.BUSINESS_ADDRESS || 'Tower B, 5th Avenue, Near City Plaza, Gaur City, Sector-4, Greater Noida West, Gautam Buddha Nagar, Uttar Pradesh – 201306',
     gstin: env.BUSINESS_GSTIN || '09DHZPS2415A1Z2',
@@ -70,6 +71,9 @@ module.exports = {
       { key: 'paytm', upiId: env.UPI_ID_2 || 'paytmqr2810050501011lfpysgv0wte@paytm', label: 'Paytm', staticQr: env.UPI_STATIC_QR_2 || 'upi://pay?pa=paytmqr2810050501011lfpysgv0wte@paytm&pn=Paytm%20Merchant&paytmqr=2810050501011LFPYSGV0WTE' },
     ].filter((a) => a.upiId),
     serviceArea: 'Delhi NCR',
+    // Flat cancellation fee kept when a paid booking is cancelled; the rest is refunded to the source.
+    // (Market norm varies — many NCR cab firms keep a small flat fee; adjust via env CANCELLATION_FEE.)
+    cancellationFee: Number(env.CANCELLATION_FEE || 49),
   },
 
   // Razorpay payment gateway. When keyId + keySecret are set, the booking payment step offers Razorpay Checkout

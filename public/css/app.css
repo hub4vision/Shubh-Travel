@@ -129,7 +129,7 @@ input.invalid,select.invalid{border-color:var(--err)}
 .fare-table .note{display:block;color:var(--mut);font-size:.76rem}
 .fare-table tr.total td{font-weight:800;font-size:1.15rem;border:0;padding-top:10px;color:var(--p)}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:.92rem}
-.kv dt{color:var(--mut)}.kv dd{font-weight:600}
+.kv dt{color:var(--mut)}.kv dd{font-weight:600;min-width:0;overflow-wrap:anywhere}
 .pax{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;background:#fcfcff}
 .pax-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-weight:700}
 .alert{padding:12px 14px;border-radius:10px;font-size:.92rem;margin:10px 0}

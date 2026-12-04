@@ -1,4 +1,4 @@
-import { $, $$, esc, inr, api, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, fmtD, fmtT, state, statusBadge, custUser, dateTimePicker, upiBlock, paxFromList, isChild, CHILD_MAX_AGE, paxName } from './core.js';
+import { $, $$, esc, inr, api, apiText, store, toast, busy, makeMap, icons, fitAll, placeInput, fareTable, toLocalInput, fromLocalInput, mins, fmtDT, fmtD, fmtT, state, statusBadge, custUser, dateTimePicker, upiBlock, paxFromList, isChild, CHILD_MAX_AGE, paxName } from './core.js';
 import { prefillTrip } from './booking.js';
 
 // Destination photos (free-licence, from Wikimedia Commons) with credits: public/img/routes/credits.json
@@ -463,6 +463,10 @@ export async function renderBooking(main, id) {
           <p class="small mt">Booked by <b>${esc(b.customer.name)}</b> · ${esc(b.customer.phone)} · ${esc(b.customer.email)}<br>ID: ${esc(b.customer.idLabel)} ${esc(b.customer.idMasked)} ${b.customer.idVerified ? '<span class="badge ok">Verified</span>' : b.customer.idFormatValid ? '<span class="badge">Format OK</span>' : '<span class="badge warn">To be checked</span>'}</p></div>
         <div class="card"><h3 class="mb">Luggage</h3><p class="small">${b.luggage.large} large · ${b.luggage.medium} medium · ${b.luggage.small} small${b.luggage.weightKg ? ` · ~${b.luggage.weightKg} kg` : ''}</p>${b.luggage.description ? `<p class="small muted">${esc(b.luggage.description)}</p>` : ''}</div>
         <div class="card"><h3 class="mb">Fare & payment</h3>${fareTable(b.fare)}<p class="small mt">Payment: <b>${esc(b.payment.status)}</b>${b.payment.ref ? ` · Ref ${esc(b.payment.ref)}` : ''}${b.invoiceNo ? ` · Invoice ${esc(b.invoiceNo)}` : ''}</p></div>
+        ${b.refund ? `<div class="card"><h3 class="mb">Refund</h3>
+          <div class="alert ${b.refund.status === 'refunded' ? 'ok' : 'info'} small">${esc({ refunded: 'Refunded to your source account.', processing: 'Refund initiated — crediting to your source account (5–7 working days).', manual: 'Refund approved — being processed to your original payment method (5–7 working days).', failed: 'Refund could not be auto-processed — our team will contact you.' }[b.refund.status] || b.refund.status)}</div>
+          <dl class="kv mt"><dt>Amount paid</dt><dd>${inr(b.total)}</dd><dt>Cancellation fee</dt><dd>− ${inr(b.refund.fee)}</dd><dt>Refund</dt><dd>${inr(b.refund.amount)}</dd><dt>Mode</dt><dd>${esc(b.refund.mode || '')}</dd>${b.refund.ref ? `<dt>Reference</dt><dd>${esc(b.refund.ref)}</dd>` : ''}${b.refund.no ? `<dt>Refund note</dt><dd>${esc(b.refund.no)}</dd>` : ''}</dl>
+          <button class="btn btn-sm btn-ghost mt no-print" id="refNote">⬇ Download refund note</button></div>` : ''}
         <div class="card"><h3 class="mb">Booking timeline</h3><ul class="timeline">${b.events.map((e) => `<li>${esc(e.message || e.type)}${e.actor && e.actor !== 'customer' ? ` <span class="small muted">· by ${esc(e.actor)}</span>` : ''}<time>${esc(fmtDT(e.at.replace(' ', 'T') + (e.at.includes('Z') ? '' : 'Z')))}</time></li>`).join('')}</ul></div>
         ${canCancel ? '<button class="btn btn-ghost btn-block no-print" id="cancel">Cancel booking</button>' : ''}
       </aside>
@@ -475,8 +479,21 @@ export async function renderBooking(main, id) {
   });
   $('#payExtra')?.addEventListener('click', () => payDialog(b, admin, true));
   $('#cancel')?.addEventListener('click', async () => {
-    if (!confirm('Cancel this booking?' + (b.payment.status === 'paid' ? ' Refund will be processed as per policy.' : ''))) return;
-    try { await api(`/api/bookings/${b.id}/cancel`, { method: 'POST', admin, body: {} }); toast('Booking cancelled'); renderBooking(main, id); }
+    const paid = b.payment.status === 'paid';
+    const fee = Math.min(state.config.business.cancellationFee || 0, b.total);
+    const refund = Math.max(0, b.total - fee);
+    const msg = paid
+      ? `Cancel this booking?\n\nA cancellation fee of ${inr(fee)} applies. ${inr(refund)} will be refunded to your original payment method, and a refund note will be emailed to you.`
+      : 'Cancel this booking?';
+    if (!confirm(msg)) return;
+    try {
+      const r = await api(`/api/bookings/${b.id}/cancel`, { method: 'POST', admin, body: {} });
+      toast(r.refund ? `Cancelled — ${inr(r.refund.amount)} refund ${r.refund.status === 'refunded' ? 'completed' : 'initiated'}` : 'Booking cancelled');
+      renderBooking(main, id);
+    } catch (e) { toast(e.message, true); }
+  });
+  $('#refNote')?.addEventListener('click', async () => {
+    try { const html = await apiText(`/api/bookings/${b.id}/refund-note`, { admin }); const w = window.open('', '_blank'); if (w) { w.document.write(html); w.document.close(); } else toast('Allow pop-ups to view the refund note', true); }
     catch (e) { toast(e.message, true); }
   });
 

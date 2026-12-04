@@ -112,6 +112,8 @@ function serialize(b, { admin = false } = {}) {
     vehicle: v ? { number: v.number, model: v.model, color: v.color, driverName: v.driver_name, driverPhone: v.driver_phone } : null,
     tripStartedAt: b.trip_started_at, tripEndedAt: b.trip_ended_at,
     invoiceNo: b.invoice_no, invoiceAt: b.invoice_at,
+    cancelledAt: b.cancelled_at,
+    refund: b.refund_status && b.refund_status !== 'none' ? { status: b.refund_status, amount: b.refund_amount, fee: b.cancellation_fee, mode: b.refund_mode, ref: b.refund_ref, no: b.refund_no, at: b.refund_at, refundedAt: b.refunded_at } : null,
     rental: b.trip_type === 'rental' ? {
       package: b.rental_package, label: J(b.fare_json, {}).packageLabel, km: J(b.fare_json, {}).packageKm, hours: J(b.fare_json, {}).packageHours,
       actualKm: b.actual_km, actualHours: b.actual_hours,
@@ -703,13 +705,86 @@ app.post('/api/bookings/:id/payment', (req, res) => {
   res.json({ ok: true, status: 'payment_review' });
 });
 
-app.post('/api/bookings/:id/cancel', (req, res) => {
+const nextRefundNo = () => { const fy = financialYear(); return `SHT/REF/${fy}/${String(nextCounter('refund-' + fy)).padStart(5, '0')}`; };
+const htmlEsc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const inrS = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
+
+// Refund / credit note for a cancelled, paid booking — self-contained HTML (emailed as an attachment and downloadable).
+function refundNoteHtml(b) {
+  const biz = cfg.business;
+  const statusLine = { refunded: 'Refunded to your source account', processing: 'Refund initiated — crediting to your source account', manual: 'Refund approved — being processed to your original payment method', failed: 'Refund could not be auto-processed — our team will contact you' }[b.refund_status] || b.refund_status;
+  const row = (k, v) => `<tr><td style="padding:6px 10px;color:#555">${htmlEsc(k)}</td><td style="padding:6px 10px;text-align:right;font-weight:600">${v}</td></tr>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Refund note ${htmlEsc(b.refund_no)}</title></head>
+  <body style="font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;max-width:640px;margin:0 auto;padding:24px">
+    <h2 style="color:#4f2fd6;margin:0 0 2px">${htmlEsc(biz.name)} — Refund note</h2>
+    <p style="margin:0 0 16px;color:#666">${htmlEsc(biz.legalName || biz.name)} · GSTIN ${htmlEsc(biz.gstin || '')}</p>
+    <table style="width:100%;border-collapse:collapse;border:1px solid #eee">
+      ${row('Refund note no.', htmlEsc(b.refund_no))}
+      ${row('Date', htmlEsc((b.refund_at || '').slice(0, 10)))}
+      ${row('Booking', htmlEsc(b.id))}
+      ${row('Customer', htmlEsc(b.customer_name))}
+      ${row('Amount paid', inrS(b.total))}
+      ${row('Cancellation fee', '− ' + inrS(b.cancellation_fee))}
+      ${row('<b>Refund amount</b>', '<b>' + inrS(b.refund_amount) + '</b>')}
+      ${row('Refund mode', htmlEsc(b.refund_mode || ''))}
+      ${b.refund_ref ? row('Reference', htmlEsc(b.refund_ref)) : ''}
+      ${row('Status', htmlEsc(statusLine))}
+    </table>
+    <p style="margin:16px 0 0;color:#555;font-size:13px">A refund to your original payment method typically reflects in 5–7 working days. For any query, contact ${htmlEsc(biz.officePhone || biz.phone)} or ${htmlEsc(biz.email)}.</p>
+    <p style="margin:16px 0 0;color:#999;font-size:12px">${htmlEsc(biz.name)} is a brand of ${htmlEsc(biz.legalName || 'Shubh Collection')}. This is a computer-generated refund note.</p>
+  </body></html>`;
+}
+
+// Cancel a booking. If it was paid, keep a flat cancellation fee and refund the rest to the source
+// (auto via Razorpay when it was a gateway payment; otherwise flagged for the office to return manually).
+app.post('/api/bookings/:id/cancel', wrap(async (req, res) => {
   const b = authBooking(req);
   if (['on_trip', 'completed', 'cancelled'].includes(b.status)) throw bad('This booking can no longer be cancelled');
-  db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);
-  logEvent(b.id, 'cancelled', `Cancelled by ${who(req)}${req.body.reason ? ': ' + String(req.body.reason).slice(0, 200) : ''}${b.payment_status === 'paid' ? ' – refund to be processed' : ''}`, who(req));
-  res.json({ ok: true });
-});
+  const paid = b.payment_status === 'paid';
+  const fee = paid ? Math.min(cfg.business.cancellationFee, b.total) : 0;
+  const refundAmount = paid ? Math.max(0, b.total - fee) : 0;
+  let refundStatus = 'none', refundMode = null, refundRef = null, refundNo = null, refundAt = null, refundedAt = null;
+
+  if (paid && refundAmount > 0) {
+    refundNo = nextRefundNo(); refundAt = nowIso();
+    const rz = require('./razorpay');
+    const viaRazorpay = /razorpay/i.test(b.payment_method || '');
+    if (viaRazorpay && rz.enabled(cfg) && b.payment_ref) {
+      try {
+        const rf = await rz.refund(cfg, b.payment_ref, Math.round(refundAmount * 100));
+        refundMode = 'Razorpay (source account)'; refundRef = rf.id;
+        refundStatus = rf.status === 'processed' ? 'refunded' : 'processing';
+        if (refundStatus === 'refunded') refundedAt = nowIso();
+      } catch (e) { console.error('[refund] Razorpay refund failed:', e.message); refundStatus = 'failed'; refundMode = 'Razorpay (source account)'; }
+    } else {
+      refundStatus = 'manual'; refundMode = 'Original payment method';
+    }
+  }
+
+  db.prepare(`UPDATE bookings SET status='cancelled', cancelled_at=?, cancellation_fee=?, refund_amount=?, refund_status=?, refund_mode=?, refund_ref=?, refund_no=?, refund_at=?, refunded_at=? WHERE id=?`)
+    .run(nowIso(), fee, refundAmount, refundStatus, refundMode, refundRef, refundNo, refundAt, refundedAt, b.id);
+  logEvent(b.id, 'cancelled', `Cancelled by ${who(req)}${req.body.reason ? ': ' + String(req.body.reason).slice(0, 200) : ''}`, who(req));
+  if (paid) logEvent(b.id, 'refund', refundAmount > 0 ? `Refund note ${refundNo}: ${inrS(refundAmount)} (fee ${inrS(fee)}) — ${refundStatus}${refundRef ? ', ref ' + refundRef : ''}` : `No refund due (amount ${inrS(b.total)} ≤ fee)`, who(req));
+
+  let emailed = false;
+  if (paid && refundAmount > 0 && b.email) {
+    const fresh = getBooking(b.id);
+    const html = refundNoteHtml(fresh);
+    const verb = refundStatus === 'refunded' ? 'has been refunded' : refundStatus === 'failed' ? 'will be refunded (our team is processing it)' : 'will be refunded';
+    const text = `Dear ${b.customer_name},\n\nYour booking ${b.id} has been cancelled.\n\nAmount paid: ${inrS(b.total)}\nCancellation fee: ${inrS(fee)}\nRefund amount: ${inrS(refundAmount)} — ${verb} to your original payment method.\nRefund note: ${refundNo}${refundRef ? `\nReference: ${refundRef}` : ''}\n\nA refund to the source typically reflects in 5–7 working days. The refund note is attached.\n\n${cfg.business.name} · ${cfg.business.officePhone || cfg.business.phone}`;
+    const r = await sendEmail(b.email, `Refund for cancelled booking ${b.id} — ${cfg.business.name}`, text, { html, attachments: [{ filename: `refund-${refundNo.replace(/\//g, '-')}.html`, content: html, contentType: 'text/html' }] });
+    emailed = !!r.delivered;
+    logEvent(b.id, 'email', `Refund note ${refundNo} emailed to the customer (${r.mode})`, 'system');
+  }
+  res.json({ ok: true, status: 'cancelled', refund: refundStatus === 'none' ? null : { status: refundStatus, amount: refundAmount, fee, mode: refundMode, ref: refundRef, no: refundNo }, emailed });
+}));
+
+// The refund / credit note as HTML (view or download). Visible to the booking's customer or the office.
+app.get('/api/bookings/:id/refund-note', wrap(async (req, res) => {
+  const b = authBooking(req);
+  if (!b.refund_no || b.refund_status === 'none') throw bad('No refund note for this booking');
+  res.type('html').send(refundNoteHtml(b));
+}));
 
 app.get('/api/bookings/:id/invoice', (req, res) => {
   const b = authBooking(req);

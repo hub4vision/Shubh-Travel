@@ -78,4 +78,20 @@ function register(app, deps) {
   });
 }
 
-module.exports = { register, enabled: (cfg) => !!(cfg.razorpay.keyId && cfg.razorpay.keySecret) };
+// Refund a captured payment to its source (used on cancellation). Returns { id, status } or throws.
+async function refund(cfg, paymentId, amountPaise) {
+  const rz = cfg.razorpay;
+  if (!(rz.keyId && rz.keySecret)) throw new Error('Razorpay not configured');
+  const auth = Buffer.from(`${rz.keyId}:${rz.keySecret}`).toString('base64');
+  const r = await fetch(`${rz.apiUrl}/v1/payments/${encodeURIComponent(paymentId)}/refund`, {
+    method: 'POST',
+    headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ amount: amountPaise, speed: 'normal', notes: { reason: 'Booking cancelled' } }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.id) { const e = new Error(j.error?.description || `Razorpay refund failed (${r.status})`); e.detail = j; throw e; }
+  return { id: j.id, status: j.status }; // status: pending | processed
+}
+
+module.exports = { register, refund, enabled: (cfg) => !!(cfg.razorpay.keyId && cfg.razorpay.keySecret) };
