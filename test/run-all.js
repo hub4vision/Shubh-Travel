@@ -48,6 +48,7 @@ function run(name, file, args) {
   { const s = await server(); results.push(run('live-link dispatcher', 'dispatch-test.js', [s.url, s.dir])); }
   { const a = await server(), b = await server({ LIVE_LINK_LEAD_MIN: '200' }); results.push(run('live tracking link', 'live-test.js', [a.url, b.url, b.log])); }
   { const mock = 3399; const s = await server({ WHATSAPP_TOKEN: 'test-token', WHATSAPP_PHONE_ID: 'PHONEID123', WHATSAPP_GRAPH_URL: `http://localhost:${mock}`, LIVE_LINK_LEAD_MIN: '200' }); results.push(run('WhatsApp + SMS fallback', 'wa-test.js', [s.url, String(mock), s.log])); }
+  { const mock = 3398; const a = await server({ RAZORPAY_KEY_ID: 'rzp_test_key', RAZORPAY_KEY_SECRET: 'test_secret', RAZORPAY_WEBHOOK_SECRET: 'test_whsec', RAZORPAY_API_URL: `http://localhost:${mock}` }), n = await server(); results.push(run('Razorpay payment gateway (mock)', 'razorpay-test.js', [a.url, String(mock), n.url])); }
 
   procs.forEach((p) => p.kill());
   let total = 0, bad = 0;

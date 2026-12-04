@@ -72,6 +72,16 @@ module.exports = {
     serviceArea: 'Delhi NCR',
   },
 
+  // Razorpay payment gateway. When keyId + keySecret are set, the booking payment step offers Razorpay Checkout
+  // (UPI/cards/netbanking/wallets) and confirms the booking automatically on success (client callback + webhook),
+  // so the customer never types a UTR. With the keys unset, the UPI-QR + UTR flow is used (unchanged).
+  razorpay: {
+    keyId: env.RAZORPAY_KEY_ID || '',
+    keySecret: env.RAZORPAY_KEY_SECRET || '',
+    webhookSecret: env.RAZORPAY_WEBHOOK_SECRET || '',
+    apiUrl: env.RAZORPAY_API_URL || 'https://api.razorpay.com', // override in tests to a mock server
+  },
+
   sms: { // Generic HTTP SMS gateway (MSG91 / Fast2SMS / Twilio etc.). {phone} and {message} are replaced.
     url: env.SMS_API_URL || '',
     method: env.SMS_API_METHOD || 'GET',

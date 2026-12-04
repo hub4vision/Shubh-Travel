@@ -21,17 +21,17 @@ app.use((req, res, next) => {
   next();
 });
 app.use(require('compression')({ threshold: 1024 }));   // gzip text responses (HTML, JS, CSS, JSON)
-app.use(express.json({ limit: '4mb' }));
+app.use(express.json({ limit: '4mb', verify: (req, _res, buf) => { req.rawBody = buf; } })); // rawBody kept for the Razorpay webhook signature
 // Content-Security-Policy: scripts only from this site + the SRI-pinned Leaflet on unpkg; no inline scripts.
 const CSP = [
-  "default-src 'self'", "script-src 'self' https://unpkg.com", "style-src 'self' 'unsafe-inline' https://unpkg.com",
-  "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://unpkg.com", "connect-src 'self'", "font-src 'self'",
-  "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'self'", "worker-src 'self'", "manifest-src 'self'",
+  "default-src 'self'", "script-src 'self' https://unpkg.com https://checkout.razorpay.com", "style-src 'self' 'unsafe-inline' https://unpkg.com",
+  "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://unpkg.com https://*.razorpay.com", "connect-src 'self' https://*.razorpay.com", "font-src 'self'",
+  "object-src 'none'", "base-uri 'self'", "form-action 'self' https://*.razorpay.com", "frame-src 'self' https://*.razorpay.com", "frame-ancestors 'self'", "worker-src 'self'", "manifest-src 'self'",
 ].join('; ');
 app.use((req, res, next) => {
   res.set({
     'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'SAMEORIGIN',
-    'Content-Security-Policy': CSP, 'Permissions-Policy': 'camera=(), microphone=(self), payment=(), geolocation=(self)',
+    'Content-Security-Policy': CSP, 'Permissions-Policy': 'camera=(), microphone=(self), payment=(self "https://checkout.razorpay.com"), geolocation=(self)',
   });
   if (req.secure) res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   next();
@@ -394,6 +394,7 @@ app.get('/api/config', (req, res) => {
     otpDevMode: cfg.showOtp,
     ai: { chat: !!process.env.ANTHROPIC_API_KEY },
     engine: require('./corebridge').enabled() ? 'core' : 'js',
+    razorpay: require('./razorpay').enabled(cfg) ? { enabled: true, keyId: cfg.razorpay.keyId } : { enabled: false },
   });
 });
 
@@ -1335,6 +1336,7 @@ app.get('/api/admin/track/:number', requireAdmin, (req, res) => {
 require('./analytics').register(app, { db, rateLimit, requireOwner });
 require('./ai').register(app, { db, cfg, geo, parseTrip, quote, getBooking, hydrate, rateLimit, requireAdmin, audit, bad, wrap, STATUS_LABELS });
 require('./partners').register(app, { db, cfg, sec, V, issueOtp, checkOtp, sendToPhone, sendEmail, rateLimit, requireAdmin, audit, bad, HttpError, wrap, encPII, decPII, phoneHash, dataDir, geo });
+require('./razorpay').register(app, { cfg, authBooking, getBooking, confirmPayment, logEvent, bad, HttpError, wrap, rateLimit });
 
 // Production serves the minified bundle (public/dist/app.min.js, built with `npm run build`) and never the readable
 // source modules in public/js, so the app's code is not handed out as-is.

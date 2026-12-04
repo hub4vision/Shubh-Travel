@@ -488,24 +488,75 @@ function stepOtp(el) {
   };
 }
 
+// Load Razorpay Checkout once (only when a gateway payment is actually started).
+let rzScript;
+function loadRazorpay() {
+  if (window.Razorpay) return Promise.resolve();
+  if (rzScript) return rzScript;
+  rzScript = new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    s.onload = res;
+    s.onerror = () => { rzScript = null; rej(new Error('Could not load the secure payment window. Please use the UPI QR below.')); };
+    document.head.appendChild(s);
+  });
+  return rzScript;
+}
+
 // ---------- Step 5: payment ----------
 async function stepPay(el) {
   const b = bk.booking;
-  el.innerHTML = '<div class="card center"><span class="spinner"></span> Preparing UPI payment…</div>';
+  el.innerHTML = '<div class="card center"><span class="spinner"></span> Preparing payment…</div>';
   try {
     let p = await api(`/api/bookings/${b.id}/payment`, { admin: bk.source === 'phone' });
     const biz = state.config.business;
+    const gw = !!state.config.razorpay?.enabled;
+    const finishPaid = (msg) => { store.del('draft'); const id = b.id; bk = null; toast(msg); location.hash = `#/booking/${id}`; };
+
+    // Razorpay Checkout: confirms the booking automatically on success — the customer never types a UTR.
+    const gwBlock = gw ? `
+      <button class="btn btn-block" id="rzpay">Pay ${inr(p.amount)} securely</button>
+      <p class="small muted mt">UPI · Card · Netbanking · Wallets — your booking is confirmed instantly, no transaction ID to type.</p>
+      <div class="alert err mt" id="rzErr" hidden></div>
+      <div class="row" style="align-items:center;gap:10px;margin:18px 0"><hr style="flex:1;border:0;border-top:1px solid var(--line)"><span class="small muted">or pay by UPI QR</span><hr style="flex:1;border:0;border-top:1px solid var(--line)"></div>` : '';
+
     el.innerHTML = `<div class="card center">
-      <h3>Pay by UPI</h3>
-      <div class="amount mt">${inr(p.amount)}</div>
+      <h3>${gw ? 'Pay ' + inr(p.amount) : 'Pay by UPI'}</h3>
+      ${gw ? '' : `<div class="amount mt">${inr(p.amount)}</div>`}
       <p class="small muted">Booking ${esc(b.id)} · ${esc(fmtDT(fromLocalInput(bk.pickupAt)))}</p>
+      ${gwBlock}
       <div id="upiBox">${upiBlock(p)}</div>
       <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
       <label class="f" style="text-align:left">After paying, enter the UPI transaction ID / UTR (12 digits) <input id="utr" inputmode="text" maxlength="22" autocapitalize="characters" placeholder="e.g. 412345678901"></label>
       <div class="alert err" id="pErr" hidden></div>
-      <button class="btn btn-block mt" id="paid">I have paid – confirm booking</button>
+      <button class="btn btn-block mt${gw ? ' btn-ghost' : ''}" id="paid">I have paid – confirm booking</button>
       <p class="small muted mt">After payment you can also <a href="tel:${esc(biz.phone)}">call ${esc(biz.phone)}</a> or <a href="https://wa.me/${esc(biz.whatsapp)}?text=${encodeURIComponent('Booking ' + b.id + ' – payment done')}" target="_blank" rel="noopener">WhatsApp us</a> to share extra travel information. Your GST invoice is issued as soon as payment is verified.</p>
     </div>`;
+
+    if (gw) $('#rzpay').onclick = async (ev) => {
+      const err = $('#rzErr'); err.hidden = true;
+      busy(ev.currentTarget, true, 'Starting secure payment…');
+      try {
+        await loadRazorpay();
+        const o = await api(`/api/bookings/${b.id}/razorpay/order`, { method: 'POST', admin: bk.source === 'phone' });
+        if (o.alreadyPaid) { finishPaid('Booking already confirmed'); return; }
+        const rzp = new window.Razorpay({
+          key: o.keyId, order_id: o.orderId, amount: o.amount, currency: o.currency,
+          name: o.name || 'Shubh-Travel', description: 'Cab booking ' + b.id, theme: { color: '#4f2fd6' },
+          prefill: { name: bk.customer?.name || '', contact: (bk.customer?.phone || '').replace(/\D/g, '').slice(-10), email: bk.customer?.email || '' },
+          handler: async (resp) => {
+            try {
+              await api(`/api/bookings/${b.id}/razorpay/verify`, { method: 'POST', admin: bk.source === 'phone', body: { razorpay_order_id: resp.razorpay_order_id, razorpay_payment_id: resp.razorpay_payment_id, razorpay_signature: resp.razorpay_signature } });
+              finishPaid('Payment successful — booking confirmed');
+            } catch (e) { err.textContent = e.message; err.hidden = false; busy(ev.currentTarget, false); }
+          },
+          modal: { ondismiss: () => busy(ev.currentTarget, false) },
+        });
+        rzp.on('payment.failed', (r) => { err.textContent = (r?.error?.description || 'Payment failed or was cancelled') + '. You can retry or use the UPI QR below.'; err.hidden = false; busy(ev.currentTarget, false); });
+        rzp.open();
+      } catch (e) { err.textContent = e.message; err.hidden = false; busy(ev.currentTarget, false); }
+    };
+
     $('#upiBox').onclick = async (e) => {
       const c = e.target.closest('[data-copyupi]');
       if (c) { navigator.clipboard?.writeText(c.dataset.copyupi).then(() => toast('UPI ID copied')); return; }
