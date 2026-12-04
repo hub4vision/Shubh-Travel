@@ -52,7 +52,7 @@ module.exports = {
     legalName: env.BUSINESS_LEGAL_NAME || 'Shubh Collection',   // registered business (proprietorship) on invoices
     tagline: 'Safe, GPS-tracked cabs across Delhi NCR',
     phone: env.BUSINESS_PHONE || '+91-9599054417',
-    whatsapp: env.BUSINESS_WHATSAPP || '919599054417',
+    whatsapp: env.BUSINESS_WHATSAPP || '919870351963',   // WhatsApp Business line (OTP sender once registered with Meta + "WhatsApp us" contact)
     officePhone: env.OFFICE_PHONE || '+91 120 3679127',   // office landline (Get in touch / account); bookings still use `phone`
     email: env.BUSINESS_EMAIL || 'infoShubhCollection@gmail.com',
     address: env.BUSINESS_ADDRESS || 'Tower B, 5th Avenue, Near City Plaza, Gaur City, Sector-4, Greater Noida West, Gautam Buddha Nagar, Uttar Pradesh – 201306',
