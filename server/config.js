@@ -62,7 +62,9 @@ module.exports = {
       // PhonePe merchant QR (SHUBH COLLECTION): like Paytm, UPI apps reject self-made QRs for merchant IDs,
       // so we re-render the owner's exact QR string (static – the customer types the amount). Shown first (verified).
       { key: 'phonepe', upiId: env.UPI_ID_3 || 'shubhcollection@ybl', label: 'PhonePe', staticQr: env.UPI_STATIC_QR_3 || 'upi://pay?pa=shubhcollection@ybl&pn=SHUBH%20COLLECTION&mc=0000&mode=02&purpose=00&x_meta=UQ1w0g8TvvyKXL4A24jnoA' },
-      { key: 'shubh', upiId: env.UPI_ID || 'shubhcollection@axi', label: 'shubhcollection' },
+      // 'shubhcollection@axi' was unverified and did NOT resolve in UPI apps ("Unable to scan QR", 4 Dec 2026), so it's
+      // removed from the live list. Set a *correct* Axis handle in Render env UPI_ID to bring this account back.
+      { key: 'shubh', upiId: env.UPI_ID || '', label: 'shubhcollection' },
       // Paytm merchant QR: UPI apps reject self-made QRs for merchant IDs, so we show the owner's original QR exactly
       // (static – the customer types the amount).
       { key: 'paytm', upiId: env.UPI_ID_2 || 'paytmqr2810050501011lfpysgv0wte@paytm', label: 'Paytm', staticQr: env.UPI_STATIC_QR_2 || 'upi://pay?pa=paytmqr2810050501011lfpysgv0wte@paytm&pn=Paytm%20Merchant&paytmqr=2810050501011LFPYSGV0WTE' },
