@@ -10,7 +10,7 @@ _Last updated: 23 Nov 2026 · keep this file current after every change (see CLA
 
 | Area | Feature | Status |
 |---|---|---|
-| Booking | One way / round trip / hourly rental; route map; fare breakdown; passengers & luggage; mobile, email, ID mandatory; OTP; UPI payment (**PhonePe** + Paytm merchant QR, shubhcollection@axi); GST invoice | ✅ Live |
+| Booking | One way / round trip / hourly rental; route map; fare breakdown; passengers & luggage; mobile, email, ID mandatory; OTP; UPI payment (**PhonePe** + Paytm merchant QR); GST invoice | ✅ Live |
 | Fares | All prices **include 5% GST**; city ₹100 (2 km) + ₹13/km + ₹1.5/min, min ₹350; outstation ₹11/km + ₹300 driver allowance (one way: per 12 h of driving); round trip min 250 km/day; flat ₹250 night charge (22:00–06:00); airport ₹150 | ✅ Live |
 | Fares | Hourly packages 2h/20 km ₹699 · 4h/40 km ₹1,299 · 8h/80 km ₹2,199 · 12h/120 km ₹2,999; extra ₹14/km, ₹175/h (15 min grace) | ✅ Live |
 | Fares | Fixed one-way route prices from Delhi NCR (Agra ₹2,899 … Manali ₹6,999), held unless route > 15% longer | ✅ Live |
@@ -33,7 +33,7 @@ _Last updated: 23 Nov 2026 · keep this file current after every change (see CLA
 
 ## 2. Open items (need the owner)
 
-- [ ] Test ₹1 to **shubhcollection@axi** (handle may be wrong – Axis handles are @axl/@axisbank/@okaxis). Paytm QR already verified with a real ₹1.
+- [x] ~~Test ₹1 to shubhcollection@axi~~ — **confirmed invalid** (4 Dec 2026, "Unable to scan QR"); removed from the live payment list. PhonePe + Paytm (both verified merchant QRs) are the live options.
 - [ ] CA to confirm GST for corporate monthly hire: 5% (reverse charge, client pays) vs 18% with ITC. Site/app invoices currently 5% forward charge.
 - [x] Own photos of our cab (Dzire Tour S, 26 Nov 2026) – 6 photos on Our Car, plates covered with a Shubh-Travel plate, registration stickers blurred.
 - [ ] Submit https://www.shubh-travel.com/sitemap.xml in Google Search Console + Bing Webmaster Tools (owner signs in).
@@ -73,7 +73,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
-| 4 Dec 2026 | Added owner's **PhonePe** merchant QR (SHUBH COLLECTION, `shubhcollection@ybl`) as a UPI payment option, set as the default/first (verified; decoded from the QR image). Like Paytm it's a static merchant QR, so the customer types the amount (UI shows an "Enter ₹X" notice). Switcher now: PhonePe · shubhcollection · Paytm |
+| 4 Dec 2026 | Added owner's **PhonePe** merchant QR (SHUBH COLLECTION, `shubhcollection@ybl`, decoded from the QR image) as the default UPI option, and **removed the unverified `shubhcollection@axi`** QR after the owner confirmed it fails to scan ("Unable to scan QR"). Live payment options now: **PhonePe (default) · Paytm** — both verified static merchant QRs, so the customer types the amount (UI shows an "Enter ₹X" notice). Restore an Axis account by setting a correct `UPI_ID` in Render env |
 | 27 Nov 2026 | C# engine deploy path chosen: **self-contained Linux binary** committed at `csharp/bin-linux/ShubhTravel.Core` (36 MB, exec bit; no .NET install needed on Render). Enable on Render with `USE_CORE=1` + `CORE_CMD=/opt/render/project/src/csharp/bin-linux/ShubhTravel.Core`; auto JS fallback if it can't start. `GET /api/config` now returns `engine:"core"`/`"js"` to show which is live. Obfuscation deferred while the repo is public (source is readable anyway) |
 | 26 Nov 2026 | Business logic ported to a compiled **C# .NET 8** engine (`csharp/ShubhTravel.Core` → ShubhTravel.Core.dll): fare engine, GST split, ID/phone/email validation. Node calls the DLL via a stdio worker (`corebridge.js`/`fareengine.js`) when `USE_CORE=1`, else the JS engine (identical – 1697 parity checks). Off by default; deploy path for live (self-contained Linux binary vs Docker) pending owner choice |
 | 26 Nov 2026 | AI: Claude-powered help chat (live fare + booking status tools, Book-this-trip) and Office AI assistant (read-only tools); off until ANTHROPIC_API_KEY is set; 24 new tests against a mock Claude API (397 checks total) |
