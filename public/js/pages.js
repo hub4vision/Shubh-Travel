@@ -656,3 +656,36 @@ export async function renderCredits(main) {
     <h2 class="mt2 mb">Destinations</h2>${table(Object.entries(routes).flatMap(([k, list]) => list.map((x, n) => row(x, 'routes', `data-gallery="${esc(k)}" data-gstart="${n}"`))).join(''))}
     <p class="small muted mt">Car photos: our own Shubh-Travel cab (© Shubh Collection). Destination photos via Wikimedia Commons; edited photos are shared under the same licence as the original.</p>`;
 }
+
+// Contact / enquiry form → POST /api/contact (owner gets WhatsApp + email; sender gets an email acknowledgement).
+export function renderContact(main) {
+  const b = state.config.business;
+  main.innerHTML = `<div class="wrap" style="max-width:640px"><h1 class="sec-title">Contact us</h1>
+    <div class="card">
+      <p class="muted">Questions about a booking, a quote or anything else? Send a message and we'll reply by WhatsApp, call or email. Or reach us directly:</p>
+      <div class="row" style="gap:10px;flex-wrap:wrap;margin:10px 0">
+        <a class="btn btn-sm btn-ghost" href="tel:${esc(b.phone.replace(/[^+\d]/g, ''))}">📞 ${esc(b.phone)}</a>
+        <a class="btn btn-sm btn-ghost" href="https://wa.me/${esc(b.whatsapp)}" target="_blank" rel="noopener">💬 WhatsApp</a>
+        <a class="btn btn-sm btn-ghost" href="mailto:${esc(b.email)}">✉️ Email</a>
+      </div>
+      <form id="cf">
+        <label class="f">Your name<input name="name" required maxlength="80" autocomplete="name"></label>
+        <div class="row" style="gap:10px">
+          <label class="f" style="flex:1">Mobile<input name="phone" type="tel" inputmode="numeric" maxlength="14" autocomplete="tel"></label>
+          <label class="f" style="flex:1">Email<input name="email" type="email" autocomplete="email"></label>
+        </div>
+        <label class="f">Message<textarea name="message" required maxlength="2000" rows="4" placeholder="How can we help?"></textarea></label>
+        <p class="hint">Give a phone or email so we can reply.</p>
+        <div class="alert err" id="cErr" hidden></div>
+        <button class="btn btn-block mt">Send message</button>
+      </form>
+    </div></div>`;
+  $('#cf').onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = $('button', e.target); busy(btn, true);
+    const err = $('#cErr'); err.hidden = true;
+    try { await api('/api/contact', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) }); e.target.reset(); toast('Thanks! Your message has been sent.'); }
+    catch (x) { err.textContent = x.message; err.hidden = false; }
+    finally { busy(btn, false); }
+  };
+}

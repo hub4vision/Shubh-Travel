@@ -6,7 +6,7 @@ import { renderPay } from './pay.js';
 import { initChat } from './chat.js';
 import { renderPartner, renderPartnerStatus } from './partner.js';
 import { renderBook } from './booking.js';
-import { renderHome, renderFleet, renderFares, renderMy, renderBooking, renderInvoice, renderCredits, stopPolling } from './pages.js';
+import { renderHome, renderFleet, renderFares, renderMy, renderBooking, renderInvoice, renderCredits, renderContact, stopPolling } from './pages.js';
 import { renderAdmin, stopAdminTimers } from './admin.js';
 
 const main = $('#main');
@@ -56,6 +56,7 @@ async function route() {
       case 'fleet': renderFleet(main); break;
       case 'fares': renderFares(main); break;
       case 'credits': renderCredits(main); break;
+      case 'contact': renderContact(main); break;
       case 'attach-car': renderPartner(main, 'fleet'); break;
       case 'drive': renderPartner(main, 'driver'); break;
       case 'partner-status': renderPartnerStatus(main, seg[1], params); break;

@@ -360,17 +360,19 @@ const nextInvoiceNo = () => { const fy = financialYear(); return `SHT/${fy}/${St
 
 // Company (B2B) booking: confirmed right after OTP, invoiced to the company and billed on the monthly statement
 function confirmCompanyBooking(b, by) {
-  return tx(() => {
+  const inv = tx(() => {
     const inv = b.invoice_no || nextInvoiceNo();
     db.prepare("UPDATE bookings SET status='confirmed', payment_status='company_billed', payment_method='Company account', invoice_no=?, invoice_at=COALESCE(invoice_at, ?) WHERE id=?").run(inv, nowIso(), b.id);
     logEvent(b.id, 'payment', 'Billed to company account – payable on the monthly statement', by);
     logEvent(b.id, 'invoice', `Invoice ${inv} issued to the company`, by);
     return inv;
   });
+  notifyBookingConfirmed(getBooking(b.id));
+  return inv;
 }
 
 function confirmPayment(b, method, ref, by) {
-  return tx(() => {
+  const inv = tx(() => {
     const fy = financialYear();
     const inv = b.invoice_no || `SHT/${fy}/${String(nextCounter('invoice-' + fy)).padStart(5, '0')}`;
     db.prepare(`UPDATE bookings SET payment_status='paid', payment_method=COALESCE(?, payment_method), payment_ref=COALESCE(?, payment_ref),
@@ -380,6 +382,8 @@ function confirmPayment(b, method, ref, by) {
     logEvent(b.id, 'invoice', `Invoice ${inv} issued`, by);
     return inv;
   });
+  notifyBookingConfirmed(getBooking(b.id));
+  return inv;
 }
 
 // ---------- public API ----------
@@ -399,6 +403,23 @@ app.get('/api/config', (req, res) => {
     razorpay: require('./razorpay').enabled(cfg) ? { enabled: true, keyId: cfg.razorpay.keyId } : { enabled: false },
   });
 });
+
+// Contact / enquiry form → alerts the owner (WhatsApp + email) and acknowledges the sender by email.
+app.post('/api/contact', wrap(async (req, res) => {
+  rateLimit('contact:' + req.ip, 5, 600000);
+  const name = String(req.body.name || '').trim().slice(0, 80);
+  const phone = String(req.body.phone || '').trim().slice(0, 20);
+  const email = String(req.body.email || '').trim().slice(0, 120);
+  const message = String(req.body.message || '').trim().slice(0, 2000);
+  if (name.length < 2) throw bad('Please enter your name');
+  if (!V.validPhone(V.normPhone(phone)) && !V.validEmail(email)) throw bad('Please enter a valid phone or email so we can reply');
+  if (message.length < 5) throw bad('Please enter your message');
+  await notifyOwner(`Website enquiry from ${name} – ${cfg.business.name}`,
+    `New enquiry via the website:\n\nName: ${name}\nPhone: ${phone || '-'}\nEmail: ${email || '-'}\n\n${message}`);
+  if (V.validEmail(email)) sendEmail(email, `We received your message – ${cfg.business.name}`,
+    `Hi ${name},\n\nThanks for contacting ${cfg.business.name}. We have received your message and will reply shortly.\n\nYour message:\n${message}\n\n${cfg.business.name} · ${cfg.business.officePhone || cfg.business.phone}`).catch(() => {});
+  res.json({ ok: true });
+}));
 
 app.get('/api/places', wrap(async (req, res) => res.json(await geo.searchPlaces(req.query.q))));
 
@@ -776,6 +797,8 @@ app.post('/api/bookings/:id/cancel', wrap(async (req, res) => {
     emailed = !!r.delivered;
     logEvent(b.id, 'email', `Refund note ${refundNo} emailed to the customer (${r.mode})`, 'system');
   }
+  notifyOwner(`Booking cancelled ${b.id} – ${cfg.business.name}`,
+    `Booking ${b.id} cancelled by ${who(req)}. ${b.customer_name}, ${b.phone}. ${bookingRoute(b)}, pickup ${istTime(b.pickup_at)}.${paid ? ` Refund ${inrS(refundAmount)} (${refundStatus})${refundNo ? `, note ${refundNo}` : ''}.` : ' (was unpaid)'}`).catch(() => {});
   res.json({ ok: true, status: 'cancelled', refund: refundStatus === 'none' ? null : { status: refundStatus, amount: refundAmount, fee, mode: refundMode, ref: refundRef, no: refundNo }, emailed });
 }));
 
@@ -872,6 +895,32 @@ function liveWindow(b, now = Date.now()) {
   return { state, activeFrom: new Date(from).toISOString() };
 }
 const istTime = (iso) => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true, day: 'numeric', month: 'short' });
+
+// --- Event notifications (owner + customer) across the booking lifecycle. WhatsApp first (SMS fallback) + email;
+// everything logs to console until a WhatsApp/SMS gateway and SMTP are configured. ---
+function ownerContacts() { return { phone: V.normPhone(cfg.ownerAlertPhone || cfg.business.phone), email: cfg.ownerAlertEmail || cfg.business.email }; }
+async function notifyOwner(subject, text, tpl = null) {
+  const { phone, email } = ownerContacts();
+  await Promise.allSettled([
+    V.validPhone(phone) ? sendToPhone(phone, text, tpl) : null,
+    V.validEmail(email) ? sendEmail(email, subject, text) : null,
+  ].filter(Boolean));
+}
+async function notifyCustomer(b, subject, text) {
+  await Promise.allSettled([
+    b.phone ? sendToPhone(V.normPhone(b.phone), text) : null,
+    V.validEmail(b.email) ? sendEmail(b.email, subject, text) : null,
+  ].filter(Boolean));
+}
+const bookingRoute = (b) => (b.drop_name ? `${b.pickup_name} → ${b.drop_name}` : b.pickup_name);
+// Owner + customer messages when a booking becomes confirmed (payment verified or company-billed).
+function notifyBookingConfirmed(b) {
+  const when = istTime(b.pickup_at), route = bookingRoute(b);
+  notifyCustomer(b, `Booking confirmed – ${b.id}`,
+    `Your ${cfg.business.name} booking ${b.id} is confirmed. ${route}, pickup ${when}. Fare ${inrS(b.total)}${b.invoice_no ? `, invoice ${b.invoice_no}` : ''}. Manage your trip: ${baseUrl()}/#/booking/${b.id}`).catch(() => {});
+  notifyOwner(`New booking ${b.id} – ${cfg.business.name}`,
+    `New confirmed booking ${b.id}: ${b.customer_name}, ${b.phone}. ${route}. Pickup ${when}. ${inrS(b.total)} (${b.payment_status}${b.payment_method ? ', ' + b.payment_method : ''}).`).catch(() => {});
+}
 
 // Send the link by SMS + WhatsApp (+ email) to the customer, the company travel desk (B2B) and the owner
 // The live-link message and who gets it: customer, company travel desk (B2B) and the owner
