@@ -59,6 +59,9 @@ module.exports = {
     upiName: env.UPI_NAME || 'Shubh-Travel',
     // UPI accounts customers can pay into (first = shown first). The customer can switch on the payment screen.
     upiAccounts: [
+      // PhonePe merchant QR (SHUBH COLLECTION): like Paytm, UPI apps reject self-made QRs for merchant IDs,
+      // so we re-render the owner's exact QR string (static – the customer types the amount). Shown first (verified).
+      { key: 'phonepe', upiId: env.UPI_ID_3 || 'shubhcollection@ybl', label: 'PhonePe', staticQr: env.UPI_STATIC_QR_3 || 'upi://pay?pa=shubhcollection@ybl&pn=SHUBH%20COLLECTION&mc=0000&mode=02&purpose=00&x_meta=UQ1w0g8TvvyKXL4A24jnoA' },
       { key: 'shubh', upiId: env.UPI_ID || 'shubhcollection@axi', label: 'shubhcollection' },
       // Paytm merchant QR: UPI apps reject self-made QRs for merchant IDs, so we show the owner's original QR exactly
       // (static – the customer types the amount).

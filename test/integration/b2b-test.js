@@ -93,7 +93,8 @@ const book = async (c, extra) => {
   await j(`/api/admin/bookings/${pb}/status`, { method: 'POST', t: owner, body: { status: 'on_trip' } });
   r = await j(`/api/admin/bookings/${pb}/status`, { method: 'POST', t: owner, body: { status: 'completed', actualKm: 52, actualHours: 4.1 } });
   ok(r.d.rental.extras.status === 'due' && r.d.rental.extras.total === 168, 'personal extras due: 12 km × ₹14 = ₹168 incl. GST (4.1 h within grace)', r.d.rental.extras);
-  r = await j(`/api/bookings/${pb}/payment?extra=1`, { c: solo }); ok(r.s === 200 && r.d.amount === 168 && r.d.upiLink.includes('am=168.00'), 'customer gets UPI QR for extra charges');
+  // A dynamic QR carries the amount (am=); a merchant static QR can't, so the customer types it (fixedAmount:false). Either is a valid QR for ₹168.
+  r = await j(`/api/bookings/${pb}/payment?extra=1`, { c: solo }); ok(r.s === 200 && r.d.amount === 168 && r.d.qr && (r.d.upiLink.includes('am=168.00') || r.d.fixedAmount === false), 'customer gets UPI QR for extra charges');
   r = await j(`/api/admin/bookings/${pb}/extra-paid`, { method: 'POST', t: owner, body: { method: 'Cash' } }); ok(r.s === 200 && r.d.invoiceNo, 'office marks extras paid → supplementary invoice');
   r = await j(`/api/bookings/${pb}/invoice`, { c: solo }); ok(r.d.extra?.invoiceNo && r.d.extra.total === 168 && r.d.buyer.type === 'individual', 'invoice includes supplementary extras invoice', r.d.extra);
   r = await j(`/api/bookings/${pb}/payment?extra=1`, { c: solo }); ok(r.s === 400, 'no extras due after payment');
