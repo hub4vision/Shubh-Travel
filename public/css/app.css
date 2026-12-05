@@ -128,6 +128,10 @@ input.invalid,select.invalid{border-color:var(--err)}
 .fare-table td:last-child{text-align:right;white-space:nowrap;padding-left:10px}
 .fare-table .note{display:block;color:var(--mut);font-size:.76rem}
 .fare-table tr.total td{font-weight:800;font-size:1.15rem;border:0;padding-top:10px;color:var(--p)}
+.pw-wrap{position:relative;display:block}
+.pw-wrap input{width:100%;padding-right:42px}
+.pw-eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;background:none;border:0;border-radius:8px;color:var(--mut);cursor:pointer}
+.pw-eye:hover{color:var(--p);background:rgba(0,0,0,.05)}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:.92rem}
 .kv dt{color:var(--mut)}.kv dd{font-weight:600;min-width:0;overflow-wrap:anywhere}
 .pax{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;background:#fcfcff}

@@ -11,6 +11,30 @@ export const debounce = (fn, ms = 300) => { let t; return (...a) => { clearTimeo
 
 export const state = { config: null };
 
+// Add a show/hide (eye) toggle to every password field, site-wide. Idempotent; safe to call repeatedly.
+const EYE = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 5c-5 0-9 4.5-10 7 1 2.5 5 7 10 7s9-4.5 10-7c-1-2.5-5-7-10-7zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm0-2a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M2 4.3 3.3 3 21 20.7 19.7 22l-3-3A11.6 11.6 0 0 1 12 20C7 20 3 15.5 2 13a13 13 0 0 1 3.6-4.4L2 4.3zM12 8a4 4 0 0 1 4 4c0 .5-.1 1-.3 1.4l-5.1-5.1C11 8.1 11.5 8 12 8zm0-3c5 0 9 4.5 10 7a13.4 13.4 0 0 1-2.2 3L16.7 9.8A4 4 0 0 0 9.8 6.7L7.5 4.4A11.6 11.6 0 0 1 12 5z"/></svg>';
+export function enhancePasswords(root = document) {
+  root.querySelectorAll('input[type="password"]').forEach((inp) => {
+    if (inp.dataset.eye || !inp.parentNode) return;
+    inp.dataset.eye = '1';
+    const wrap = document.createElement('span');
+    wrap.className = 'pw-wrap';
+    inp.parentNode.insertBefore(wrap, inp);
+    wrap.appendChild(inp);
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'pw-eye'; btn.tabIndex = -1;
+    btn.setAttribute('aria-label', 'Show password'); btn.innerHTML = EYE;
+    btn.addEventListener('click', () => {
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      btn.innerHTML = show ? EYE_OFF : EYE;
+      btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    });
+    wrap.appendChild(btn);
+  });
+}
+
 export async function api(path, { method = 'GET', body, admin } = {}) {
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';

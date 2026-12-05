@@ -1,4 +1,4 @@
-import { $, $$, api, state, esc, store, updateAcctLink } from './core.js';
+import { $, $$, api, state, esc, store, updateAcctLink, enhancePasswords } from './core.js';
 import { renderLogin, renderAccount } from './account.js';
 import { renderCompany } from './company.js';
 import { renderLive, stopLive } from './live.js';
@@ -95,6 +95,11 @@ async function boot() {
   window.addEventListener('hashchange', route);
   route();
   initChat();
+  // Add the show/hide eye to every password field, now and whenever new ones are rendered.
+  let pwScheduled = false;
+  const enhance = () => { if (pwScheduled) return; pwScheduled = true; requestAnimationFrame(() => { pwScheduled = false; enhancePasswords(document); }); };
+  new MutationObserver(enhance).observe(document.body, { childList: true, subtree: true });
+  enhance();
 }
 boot();
 
