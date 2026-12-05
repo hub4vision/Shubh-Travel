@@ -31,6 +31,26 @@ services:
         sync: false
       - key: ANTHROPIC_API_KEY   # AI chat + office assistant (Claude). Set in Render → Environment.
         sync: false
+      # Payments (Razorpay) — set the VALUES in Render → Environment (secrets, never in this file).
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      # Email (SMTP) — OTP / receipts / refund / booking / contact mail. Set the VALUES in Render → Environment.
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: OWNER_ALERT_EMAIL
+        sync: false
     # disk:
     #   name: data
     #   mountPath: /opt/render/project/src/data
