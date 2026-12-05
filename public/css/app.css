@@ -352,7 +352,8 @@ dialog .dlg-b{padding:18px;max-height:75vh;overflow:auto}
 /* phones: floating buttons sit low and small; above the fare bar only on the booking page */
 @media (max-width:760px){.fab{bottom:calc(12px + var(--safe-b, 0px));right:10px;gap:8px}.fab-btn{width:44px;height:44px}
   body[data-page="book"] .fab{bottom:calc(84px + var(--safe-b, 0px))}
-  .hero .lead,.hero .pills{display:none}.hero{padding-top:24px;padding-bottom:28px}}
+  .hero .lead,.hero .pills{display:none}.hero{padding-top:24px;padding-bottom:28px}
+  main{padding-bottom:76px}}
 .qtabs{display:flex;flex-wrap:wrap}.qtabs button{flex:1 1 auto}
 @media print{.fab{display:none}}
 /* popular routes: photo card slider */
