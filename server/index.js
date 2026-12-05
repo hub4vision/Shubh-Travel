@@ -401,6 +401,7 @@ app.get('/api/config', (req, res) => {
     ai: { chat: !!process.env.ANTHROPIC_API_KEY },
     engine: require('./corebridge').enabled() ? 'core' : 'js',
     razorpay: require('./razorpay').enabled(cfg) ? { enabled: true, keyId: cfg.razorpay.keyId } : { enabled: false },
+    mail: { configured: !!cfg.smtp.host },
   });
 });
 
