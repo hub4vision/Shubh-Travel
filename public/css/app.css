@@ -336,7 +336,9 @@ dialog .dlg-b{padding:18px;max-height:75vh;overflow:auto}
 .footer a.fc{display:flex;align-items:flex-start;gap:12px;padding:6px 0;line-height:1.45}
 .footer .fi{flex:none;margin-top:2px;color:#fff;opacity:.9}.footer a.fc:hover .fi{color:var(--acc);opacity:1}
 .footer h4{color:#fff;margin-bottom:8px}.footer a{display:block;color:#c9c8e6;padding:3px 0}
-.footer .copy{max-width:1160px;margin:20px auto 0;font-size:.8rem;opacity:.75;border-top:1px solid #ffffff1a;padding-top:14px}
+.foot-legal{max-width:1160px;margin:18px auto 0;font-size:.85rem;text-align:center}
+.foot-legal a{color:#fff;opacity:.85}.foot-legal a:hover{opacity:1}
+.footer .copy{max-width:1160px;margin:12px auto 0;font-size:.8rem;opacity:.75;border-top:1px solid #ffffff1a;padding-top:14px}
 .logo-foot{color:#fff}
 @media (max-width:720px){.footer-grid{grid-template-columns:1fr}}
 #toast{position:fixed;left:50%;bottom:calc(20px + var(--safe-b));transform:translateX(-50%) translateY(120px);background:#1b1b2f;color:#fff;padding:12px 18px;border-radius:10px;z-index:3000;transition:transform .25s;max-width:92vw;font-size:.92rem}
