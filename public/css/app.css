@@ -304,6 +304,8 @@ input.invalid,select.invalid{border-color:var(--err)}
 
 /* tables (admin) */
 .tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.tbl-hint{display:none}
+@media (max-width:760px){.tbl-hint{display:block;margin:0 0 8px;font-size:.82rem;color:var(--mut)}}
 table.tbl{width:100%;border-collapse:collapse;font-size:.88rem;min-width:760px}
 .tbl th{text-align:left;background:var(--bg);padding:10px;font-size:.76rem;text-transform:uppercase;letter-spacing:.4px;color:var(--mut)}
 .tbl td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}

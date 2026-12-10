@@ -88,6 +88,7 @@ async function loadStats() {
 let vehiclesCache = [];
 async function tabBookings(el) {
   el.innerHTML = `<div id="liveDue"></div><div class="row mb"><input id="q" placeholder="Search ID, name or mobile" style="max-width:280px"><select id="st" style="max-width:220px"><option value="">All statuses</option>${Object.entries(state.config.statusLabels).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select><button class="btn btn-sm" id="go">Search</button></div>
+    <p class="tbl-hint">↔ Swipe the table sideways to see payment, status and actions.</p>
     <div class="card tbl-wrap" style="padding:0"><table class="tbl"><thead><tr><th>Booking</th><th>Pickup</th><th>Route</th><th>Customer</th><th>Fare / Payment</th><th>Status</th><th>Actions</th></tr></thead><tbody id="rows"><tr><td colspan="7"><span class="spinner"></span></td></tr></tbody></table></div>`;
   loadDue(); dueTimer = setInterval(() => (document.body.contains($('#liveDue')) ? loadDue() : stopAdminTimers()), 60000);
   const load = async () => {
