@@ -76,6 +76,7 @@ Node 24 + Express, SQLite (node:sqlite, encrypted PII), vanilla JS SPA (hash rou
 ## 5. Change log (newest first)
 | Date | Change |
 |---|---|
+| 10 Dec 2026 | **WhatsApp self-serve booking engine** (`server/wabooking.js`) — Meta Cloud API webhook + a conversation (one-way / round trip / airport) that reuses the fare engine, creates the booking (phone verified by WhatsApp, no OTP) and sends a Razorpay pay link; rental/"talk to us" forward to the owner. Off until `WHATSAPP_TOKEN`+`WHATSAPP_PHONE_ID` (+ `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`) are set in Render; webhook URL `https://www.shubh-travel.com/api/whatsapp/webhook`. 13 tests; 2136 total. |
 | 10 Dec 2026 | **Under-construction gate** — public sees a branded "launching soon" page (503, noindex) until go-live; `/api`/`/gps` keep working; owner previews the real site at `/?preview=shubh-live` (cookie). Default ON in production. Turn off at launch with `MAINTENANCE=0` or flip the config default. |
 | 6 Dec 2026 | **Legal pages** — Terms of Service, Privacy Policy (encrypted PII, own analytics incl. IP 180-day retention, AI help chat via Anthropic, payments) and Refund & Cancellation (flat ₹49 fee, source refund 5–7 days) at `#/terms` `#/privacy` `#/refund`, with footer links. Needed for the business and for Razorpay website approval. |
 | 6 Dec 2026 | **Mobile + UX**: page content now clears the floating Call/WhatsApp buttons; show/hide (eye) toggle on every password field. |
