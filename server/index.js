@@ -37,6 +37,44 @@ app.use((req, res, next) => {
   next();
 });
 
+// Under-construction gate. Public sees a "launching soon" page; /api and /gps keep working; the owner
+// bypasses with ?preview=<previewKey> (sets a cookie). A self-clearing service worker drops any cached app.
+function maintenancePage() {
+  const b = cfg.business;
+  const tel = (b.officePhone || b.phone).replace(/[^+\d]/g, '');
+  const wa = String(b.whatsapp).replace(/[^\d]/g, '');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${b.name} — Launching soon</title><meta name="robots" content="noindex">
+<style>:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:linear-gradient(160deg,#4f2fd6,#3b1fd1 60%,#2a1596);color:#fff;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+.box{max-width:560px;text-align:center}.logo{font-size:1.5rem;font-weight:800;letter-spacing:.3px;margin-bottom:28px}.logo b{color:#ffcf3f}
+h1{font-size:2rem;margin:0 0 12px;line-height:1.2}p{font-size:1.05rem;opacity:.92;margin:0 0 10px}.muted{opacity:.7;font-size:.95rem;margin-top:22px}
+.btns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:26px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:13px 22px;border-radius:12px;font-weight:700;text-decoration:none;font-size:1rem}
+.btn-call{background:#ffcf3f;color:#2a1596}.btn-wa{background:#25d366;color:#fff}.spin{width:46px;height:46px;border:4px solid #ffffff44;border-top-color:#ffcf3f;border-radius:50%;margin:0 auto 24px;animation:s 1s linear infinite}@keyframes s{to{transform:rotate(360deg)}}</style></head>
+<body><div class="box"><div class="logo">🚖 Shubh-<b>Travel</b></div><div class="spin"></div>
+<h1>We're launching soon</h1>
+<p>Our GPS-tracked cab booking site is getting its finishing touches. Bookings open here very shortly.</p>
+<p>Need a cab now? Call or WhatsApp us — we're happy to help.</p>
+<div class="btns"><a class="btn btn-call" href="tel:${tel}">📞 Call ${b.officePhone || b.phone}</a>
+<a class="btn btn-wa" href="https://wa.me/${wa}?text=${encodeURIComponent('Hi ' + b.name + ', I want to book a cab.')}">💬 WhatsApp</a></div>
+<p class="muted">${b.name} is a brand of ${b.legalName || 'Shubh Collection'}, ${b.serviceArea}.</p></div></body></html>`;
+}
+app.use((req, res, next) => {
+  if (!cfg.maintenance) return next();
+  if (/^\/(api|gps)\//.test(req.path)) return next();            // APIs + device endpoints keep working
+  if (req.query.preview === cfg.previewKey) {                     // owner preview: set cookie and let the real app load
+    res.setHeader('Set-Cookie', `st_preview=${cfg.previewKey}; Path=/; Max-Age=604800; SameSite=Lax`);
+    return next();
+  }
+  if ((req.headers.cookie || '').split(';').some((c) => c.trim() === 'st_preview=' + cfg.previewKey)) return next();
+  if (req.path === '/sw.js') {                                    // replace the cached app's worker with one that clears caches
+    return res.type('application/javascript').set('Cache-Control', 'no-store').send(
+      "self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.map(c=>caches.delete(c)))).then(()=>self.clients.claim()))});");
+  }
+  if (req.method === 'GET') return res.status(503).type('html').set('Cache-Control', 'no-store').send(maintenancePage());
+  next();
+});
+
 // ---------- helpers ----------
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const bad = (msg) => new HttpError(400, msg);

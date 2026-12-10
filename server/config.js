@@ -29,6 +29,10 @@ module.exports = {
   // Live tracking share link: active from this many minutes before pickup until the trip ends
   liveLeadMin: Number(env.LIVE_LINK_LEAD_MIN || 20),
   // Owner's mobile/email that also receive every live tracking link (defaults: business phone/email)
+  // Under-construction gate: public sees a "launching soon" page until SMS/email/payments are fully live.
+  // Default ON in production, OFF in tests/dev. Turn OFF at launch with MAINTENANCE=0 (or flip this default).
+  maintenance: env.MAINTENANCE ? env.MAINTENANCE === '1' : env.NODE_ENV === 'production',
+  previewKey: env.PREVIEW_KEY || 'shubh-live',   // owner bypass: https://www.shubh-travel.com/?preview=shubh-live
   ownerAlertPhone: env.OWNER_ALERT_PHONE || '',
   ownerAlertEmail: env.OWNER_ALERT_EMAIL || 'contact.shubhtravel@gmail.com',
   // WhatsApp Cloud API directly from Meta (recommended: no reseller fee). Needs approved templates:
