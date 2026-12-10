@@ -42,6 +42,29 @@ async function sendMetaTemplate(phone, tpl) {
   return res.ok;
 }
 
+// Free-form WhatsApp text reply (conversation within the 24h customer-service window). Meta text message, not a template.
+async function sendWhatsAppText(phone, message) {
+  try {
+    if (metaOn()) {
+      const res = await fetch(`${whatsappMeta.graphUrl}/${whatsappMeta.apiVersion}/${whatsappMeta.phoneId}/messages`, {
+        method: 'POST', headers: { Authorization: `Bearer ${whatsappMeta.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messaging_product: 'whatsapp', to: '91' + phone, type: 'text', text: { preview_url: true, body: String(message).slice(0, 4000) } }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok) console.error('WhatsApp text failed', res.status, (await res.text().catch(() => '')).slice(0, 200));
+      return { channel: 'whatsapp', delivered: res.ok, mode: 'meta' };
+    }
+    if (whatsappApi.url) {
+      const fill = (s) => s.replace('{phone}', encodeURIComponent('91' + phone)).replace('{message}', encodeURIComponent(message));
+      const res = await fetch(fill(whatsappApi.url), whatsappApi.method === 'GET' ? { headers: whatsappApi.headers }
+        : { method: 'POST', headers: { 'Content-Type': 'application/json', ...whatsappApi.headers }, body: JSON.stringify({ phone: '91' + phone, message }) });
+      return { channel: 'whatsapp', delivered: res.ok, mode: 'gateway' };
+    }
+  } catch (e) { console.error('WhatsApp text failed', e.message); }
+  console.log(`[WHATSAPP:console] +91${phone}: ${String(message).replace(/\n/g, ' / ')}`);
+  return { channel: 'whatsapp', delivered: false, mode: 'console' };
+}
+
 async function sendWhatsApp(phone, message, tpl = null) {
   try {
     if (metaOn() && tpl) return { channel: 'whatsapp', delivered: await sendMetaTemplate(phone, tpl), mode: 'meta' };
@@ -73,4 +96,4 @@ async function sendOtp(phone, email, code, purpose) {
   return [...phoneRes, mailRes];
 }
 
-module.exports = { sendSms, sendEmail, sendOtp, sendWhatsApp, sendToPhone, whatsappMode: () => (metaOn() ? 'meta' : whatsappApi.url ? 'gateway' : 'off') };
+module.exports = { sendSms, sendEmail, sendOtp, sendWhatsApp, sendWhatsAppText, sendToPhone, whatsappMode: () => (metaOn() ? 'meta' : whatsappApi.url ? 'gateway' : 'off') };

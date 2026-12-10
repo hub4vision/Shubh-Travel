@@ -9,7 +9,7 @@ const fareEngine = require('./fareengine');
 const geo = require('./geo');
 const V = require('./validate');
 const sec = require('./security');
-const { sendOtp, sendSms, sendEmail, sendWhatsApp, sendToPhone, whatsappMode } = require('./notify');
+const { sendOtp, sendSms, sendEmail, sendWhatsApp, sendWhatsAppText, sendToPhone, whatsappMode } = require('./notify');
 
 const app = express();
 app.disable('x-powered-by');
@@ -440,6 +440,7 @@ app.get('/api/config', (req, res) => {
     engine: require('./corebridge').enabled() ? 'core' : 'js',
     razorpay: require('./razorpay').enabled(cfg) ? { enabled: true, keyId: cfg.razorpay.keyId } : { enabled: false },
     mail: { configured: !!cfg.smtp.host },
+    waBooking: require('./wabooking').enabled(cfg),
   });
 });
 
@@ -1498,7 +1499,33 @@ app.get('/api/admin/track/:number', requireAdmin, (req, res) => {
 // Fleet partners ("Attach your car") and drivers ("Drive with us"): applications, strict rules, review stages
 require('./analytics').register(app, { db, rateLimit, requireOwner });
 require('./ai').register(app, { db, cfg, geo, parseTrip, quote, getBooking, hydrate, rateLimit, requireAdmin, audit, bad, wrap, STATUS_LABELS });
+// Create a booking from the WhatsApp flow. The WhatsApp number is already a verified phone, so no OTP: the booking
+// starts at payment_pending and the customer pays via the link. ID is collected at pickup (placeholder here).
+function createWaBooking({ name, phone, email, trip, fare, route, pax }) {
+  const date = new Date();
+  const id = `ST${String(date.getFullYear()).slice(2)}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}${sec.token(3).toUpperCase()}`;
+  const accessToken = sec.token();
+  const ph = V.normPhone(phone);
+  const cust = db.prepare('SELECT id FROM customers WHERE phone_hash = ?').get(phoneHash(ph));
+  const passengers = Array.from({ length: pax }, (_, i) => ({ title: '', name: i === 0 ? String(name).slice(0, 80) : '', age: i === 0 ? 30 : null, gender: '', type: 'adult' }));
+  db.prepare(`INSERT INTO bookings (id, access_token, status, source, pickup_name, pickup_lat, pickup_lng, drop_name, drop_lat, drop_lng, airport,
+    pickup_at, trip_type, days, car_type, distance_km, duration_min, route_source, route_json, fare_json, total,
+    customer_name, phone, email, id_type, id_number_enc, id_masked, id_format_valid, id_doc, passengers_json, luggage_json, notes,
+    customer_id, phone_hash, email_hash, rental_package, company_id, billing, otp_verified_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+    id, accessToken, 'payment_pending', 'whatsapp',
+    trip.from.name, trip.from.lat, trip.from.lng, trip.to.name, trip.to.lat, trip.to.lng, trip.from.airport || trip.to.airport ? 1 : 0,
+    trip.pickupAt.toISOString(), trip.tripType, trip.days, 'dzire', fare.distanceKm, fare.durationMin, route.source,
+    JSON.stringify({ geometry: route.geometry, steps: route.steps, stops: trip.stops || [] }), JSON.stringify(fare), fare.total,
+    encPII(String(name).slice(0, 80)), encPII(ph), encPII(String(email || '')), '', sec.encrypt('—'), '—',
+    0, null, encPII(JSON.stringify(passengers)), JSON.stringify(trip.luggage), encPII('Booked via WhatsApp'),
+    cust ? cust.id : null, phoneHash(ph), emailHash(String(email || '')), trip.rentalPackage, null, 'personal', nowIso());
+  logEvent(id, 'created', `Booking created via WhatsApp (${pax} passenger${pax > 1 ? 's' : ''})`, 'whatsapp');
+  return { id, total: fare.total };
+}
+
 require('./partners').register(app, { db, cfg, sec, V, issueOtp, checkOtp, sendToPhone, sendEmail, rateLimit, requireAdmin, audit, bad, HttpError, wrap, encPII, decPII, phoneHash, dataDir, geo });
+require('./wabooking').register(app, { cfg, db, geo, parseTrip, quote, createWaBooking, sendWhatsAppText, notifyOwner, baseUrl, nowIso });
 require('./razorpay').register(app, { cfg, authBooking, getBooking, confirmPayment, logEvent, bad, HttpError, wrap, rateLimit });
 
 // Production serves the minified bundle (public/dist/app.min.js, built with `npm run build`) and never the readable

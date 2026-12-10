@@ -122,6 +122,14 @@ addCol('bookings', 'refund_no', 'TEXT');     // refund-note / credit-note number
 addCol('bookings', 'refund_at', 'TEXT');     // when the refund note was issued
 addCol('bookings', 'refunded_at', 'TEXT');   // when the money actually went back
 
+// WhatsApp booking engine: one conversation state row per customer phone.
+db.exec(`CREATE TABLE IF NOT EXISTS wa_sessions (
+  phone TEXT PRIMARY KEY,
+  state TEXT NOT NULL,
+  data_json TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT NOT NULL
+);`);
+
 // B2B: corporate accounts. Employees are linked by mobile (HMAC hash); company bookings are billed monthly.
 db.exec(`
 CREATE TABLE IF NOT EXISTS companies (

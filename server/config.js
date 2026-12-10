@@ -40,6 +40,8 @@ module.exports = {
   whatsappMeta: {
     token: env.WHATSAPP_TOKEN || '',
     phoneId: env.WHATSAPP_PHONE_ID || '',
+    verifyToken: env.WHATSAPP_VERIFY_TOKEN || '',   // webhook GET verification (you choose this value, set the same in Meta)
+    appSecret: env.WHATSAPP_APP_SECRET || '',       // Meta app secret, to verify X-Hub-Signature-256 on incoming webhooks
     apiVersion: env.WHATSAPP_API_VERSION || 'v21.0',
     graphUrl: (env.WHATSAPP_GRAPH_URL || 'https://graph.facebook.com').replace(/\/$/, ''),
     lang: env.WHATSAPP_TEMPLATE_LANG || 'en',
