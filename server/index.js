@@ -42,7 +42,7 @@ app.use((req, res, next) => {
 function maintenancePage() {
   const b = cfg.business;
   const tel = (b.officePhone || b.phone).replace(/[^+\d]/g, '');
-  const wa = String(b.whatsapp).replace(/[^\d]/g, '');
+  const wa = String(b.phone).replace(/\D/g, '');   // "WhatsApp us" on the launching-soon page → owner's answered mobile
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${b.name} — Launching soon</title><meta name="robots" content="noindex">
 <style>:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:linear-gradient(160deg,#4f2fd6,#3b1fd1 60%,#2a1596);color:#fff;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
