@@ -23,6 +23,8 @@ export function renderAdmin(main, params) {
       <button data-t="fleet" class="${tab === 'fleet' ? 'on' : ''}">Fleet & GPS</button>
       <button data-t="companies" class="${tab === 'companies' ? 'on' : ''}">Companies (B2B)</button>
       <button data-t="partners" class="${tab === 'partners' ? 'on' : ''}">Partners & drivers</button>
+      ${isOwner() ? `<button data-t="settlement" class="${tab === 'settlement' ? 'on' : ''}">💵 Driver payouts</button>` : ''}
+      ${isOwner() ? `<button data-t="profit" class="${tab === 'profit' ? 'on' : ''}">📈 Profit</button>` : ''}
       ${isOwner() ? `<button data-t="visitors" class="${tab === 'visitors' ? 'on' : ''}">📊 Visitors</button>` : ''}
       <button data-t="assistant" class="${tab === 'assistant' ? 'on' : ''}">🤖 Assistant</button>
       <button data-t="security" class="${tab === 'security' ? 'on' : ''}">${isOwner() ? 'Staff & security' : 'My account'}</button>
@@ -30,7 +32,7 @@ export function renderAdmin(main, params) {
   $('#logout').onclick = () => { store.del('adminToken'); store.del('adminUser'); renderAdmin(main, params); };
   $$('[data-t]').forEach((b) => b.onclick = () => { location.hash = `#/admin?tab=${b.dataset.t}`; });
   loadStats();
-  ({ bookings: tabBookings, track: tabTrack, fleet: tabFleet, companies: tabCompanies, partners: tabPartners, visitors: tabVisitors, assistant: tabAssistant, security: tabSecurity }[tab] || tabBookings)($('#tabBody'), params);
+  ({ bookings: tabBookings, track: tabTrack, fleet: tabFleet, companies: tabCompanies, partners: tabPartners, settlement: tabSettlement, profit: tabProfit, visitors: tabVisitors, assistant: tabAssistant, security: tabSecurity }[tab] || tabBookings)($('#tabBody'), params);
 }
 
 function handleAuth(e, main) {
@@ -234,6 +236,7 @@ async function tabFleet(el) {
       <label class="f">Year<input name="year" type="number" min="2000" max="2030"></label>
       <label class="f">GPS device ID / IMEI<span class="row" style="gap:6px;flex-wrap:nowrap"><input name="gpsDeviceId" placeholder="tracker IMEI, or Generate" style="flex:1;min-width:0"><button type="button" class="btn btn-sm btn-ghost" id="genId">Generate</button></span><span class="hint">At least 12 characters. This ID is what lets a device send the car's position, so keep it private.</span></label>
       <label class="f">Driver name<input name="driverName"></label><label class="f">Driver mobile<input name="driverPhone" type="tel"></label>
+      <label class="f">Driver payout share %<input name="payoutPct" type="number" min="0" max="100" placeholder="default ${esc(String(state.config.business?.driverPayoutPct ?? 70))}%"><span class="hint">The driver's cut of each fare. Leave blank to use the business default.</span></label>
     </div><label class="row small mt" style="gap:8px"><input type="checkbox" name="active" checked style="width:auto;min-height:auto"> Active</label>
     <button class="btn mt">Save vehicle</button></form></div>
     <div class="card mt"><h3 class="mb">Connect the car's GPS</h3>
@@ -256,7 +259,7 @@ async function tabFleet(el) {
     const b = e.target.closest('[data-edit]'); if (!b) return;
     const v = JSON.parse(b.dataset.edit), f = $('#vf');
     Object.assign(f.number, { value: v.number }); f.model.value = v.model || ''; f.color.value = v.color || ''; f.fuel.value = v.fuel || ''; f.year.value = v.year || '';
-    f.gpsDeviceId.value = v.gps_device_id || ''; f.driverName.value = v.driver_name || ''; f.driverPhone.value = v.driver_phone || ''; f.active.checked = !!v.active;
+    f.gpsDeviceId.value = v.gps_device_id || ''; f.driverName.value = v.driver_name || ''; f.driverPhone.value = v.driver_phone || ''; f.payoutPct.value = v.payout_pct ?? ''; f.active.checked = !!v.active;
     f.scrollIntoView({ behavior: 'smooth' });
   };
   $('#genId').onclick = () => {
@@ -278,6 +281,89 @@ async function tabFleet(el) {
 // ---------- Office AI assistant (Claude, read-only tools on the server) ----------
 const aiConvo = [];
 const aiHtml = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').split('\n').map((l) => (/^\s*[-•*] /.test(l) ? `<li>${l.replace(/^\s*[-•*] /, '')}</li>` : /^#{1,4} /.test(l) ? `<h4>${l.replace(/^#{1,4} /, '')}</h4>` : l ? `<p>${l}</p>` : '')).join('').replace(/(<li>.*?<\/li>)+/g, (m) => `<ul>${m}</ul>`);
+// ---------- driver settlement (owner only) ----------
+async function tabSettlement(el) {
+  const money = (n) => (n < 0 ? '−' + inr(-n) : inr(n));
+  el.innerHTML = `<p class="small muted mb">Driver payouts for <b>completed</b> trips. <b>Driver gets</b> is the driver's share of the fare. <b>Balance</b>: a positive amount means <b>you owe the driver</b> (you collected the fare online/to the company); a negative amount means the <b>driver owes you</b> (they kept the cash and must hand over your share). Set each cab's share on the Fleet page, or edit a single trip below.</p>
+    <div class="stats mb" id="stiles"></div><div id="sbody"><div class="card"><span class="spinner"></span></div></div>`;
+  const card = (d) => {
+    const p = d.pending, s = d.settled;
+    const bal = p.net >= 0 ? `you owe the driver <b>${inr(p.net)}</b>` : `the driver owes you <b>${inr(-p.net)}</b>`;
+    const trips = d.trips.map((t) => `<tr${t.settledAt ? ' class="muted"' : ''}>
+        <td><a href="#/booking/${esc(t.id)}"><b>${esc(t.id)}</b></a></td>
+        <td class="small">${esc(fmtDT(t.pickupAt))}<br>${esc(t.route)}</td>
+        <td>${inr(t.total)}</td>
+        <td><span class="badge${t.payMode === 'cash' ? ' err' : ' ok'}">${esc(t.payMode)}</span></td>
+        <td>${inr(t.payout)}</td>
+        <td><b>${money(t.net)}</b></td>
+        <td>${t.settledAt ? `✓ <span class="small">${esc(fmtDT(t.settledAt))}</span>` : `<button class="btn btn-sm btn-ghost" data-edit="${esc(t.id)}" data-payout="${t.payout}" data-mode="${esc(t.payMode)}">Edit</button>`}</td></tr>`).join('');
+    return `<div class="card mb"><div class="row between" style="flex-wrap:wrap;gap:8px">
+        <div><h3 style="margin:0">${esc(d.vehicle.driverName || 'Driver')} <span class="small muted">· ${esc(d.vehicle.number)} · ${d.vehicle.payoutPct}% share</span></h3>
+          <div class="small mt">${p.trips ? `<b>${p.trips}</b> pending · ${bal}${p.cash ? ` · cash held by driver ${inr(p.cash)}` : ''}` : 'Nothing pending'}${s.trips ? ` · <span class="muted">${s.trips} settled earlier</span>` : ''}</div></div>
+        ${p.trips ? `<button class="btn btn-ok" data-settle="${esc(d.vehicle.number)}" data-net="${p.net}">Mark ${p.trips} settled</button>` : ''}
+      </div>
+      <div class="tbl-wrap mt" style="padding:0"><table class="tbl" style="min-width:660px"><thead><tr><th>Booking</th><th>Trip</th><th>Fare</th><th>Paid</th><th>Driver gets</th><th>Balance</th><th></th></tr></thead><tbody>${trips}</tbody></table></div></div>`;
+  };
+  const load = async () => {
+    let data;
+    try { data = await api('/api/admin/settlements', { admin: true }); } catch (e) { return handleAuth(e); }
+    $('#stiles').innerHTML = [
+      ['Trips to settle', data.totals.pendingTrips], ['Net you owe drivers', money(data.totals.pendingNet)], ['Default driver share', data.payoutPct + '%'],
+    ].map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
+    $('#sbody').innerHTML = data.drivers.length ? data.drivers.map(card).join('')
+      : '<div class="card muted">No completed trips yet. A payout appears here once you assign a cab and complete the trip.</div>';
+  };
+  el.onclick = async (e) => {
+    const settle = e.target.closest('[data-settle]'), edit = e.target.closest('[data-edit]');
+    try {
+      if (settle) {
+        const num = settle.dataset.settle, net = Number(settle.dataset.net);
+        const msg = net >= 0 ? `Confirm you have PAID the driver ${inr(net)} for ${num}?` : `Confirm the driver has HANDED OVER ${inr(-net)} to you for ${num}?`;
+        if (!confirm(msg)) return;
+        const r = await api(`/api/admin/settlements/${encodeURIComponent(num)}/settle`, { method: 'POST', admin: true, body: {} });
+        toast(`Settled ${r.settled} trip(s) with ${num}`); load();
+      } else if (edit) {
+        const payout = prompt('Driver payout for this trip (₹):', edit.dataset.payout); if (payout === null) return;
+        const mode = prompt('How was the fare paid? Type: online / cash / company', edit.dataset.mode); if (mode === null) return;
+        await api(`/api/admin/bookings/${edit.dataset.edit}/settlement`, { method: 'POST', admin: true, body: { driverPayout: payout.trim(), payMode: mode.trim().toLowerCase() } });
+        toast('Trip payout updated'); load();
+      }
+    } catch (er) { handleAuth(er); }
+  };
+  load();
+}
+
+// ---------- profit ledger (owner only) ----------
+async function tabProfit(el, params) {
+  const period = params.get('period') || 'month';
+  const money = (n) => (n < 0 ? '−' + inr(-n) : inr(n));
+  const names = { today: 'Today', month: 'This month', lastmonth: 'Last month', all: 'All time' };
+  el.innerHTML = `<div class="row mb" style="gap:8px;align-items:center;flex-wrap:wrap"><span class="small muted">Period:</span>
+      ${['today', 'month', 'lastmonth', 'all'].map((p) => `<button class="btn btn-sm ${p === period ? '' : 'btn-ghost'}" data-p="${p}">${names[p]}</button>`).join('')}</div>
+    <div class="stats mb" id="ptiles"></div>
+    <p class="small muted mb">Margin = <b>taxable fare − driver payout − gateway fee</b>. GST is collected for the government (not profit); tolls &amp; parking are billed to the customer at actuals. Figures are <b>before fuel &amp; maintenance</b>.</p>
+    <div id="pbody"><div class="card"><span class="spinner"></span></div></div>`;
+  $$('[data-p]', el).forEach((b) => b.onclick = () => { location.hash = `#/admin?tab=profit&period=${b.dataset.p}`; });
+  let data;
+  try { data = await api(`/api/admin/ledger?period=${period}`, { admin: true }); } catch (e) { return handleAuth(e); }
+  const t = data.totals;
+  $('#ptiles').innerHTML = [
+    ['Trips', t.trips], ['Revenue (taxable)', inr(t.taxable)], ['GST collected', inr(t.gst)],
+    ['Driver payouts', inr(t.payout)], [`Gateway fees (${data.feePct}%)`, inr(t.fee)], ['Net margin', money(t.margin)],
+  ].map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
+  $('#pbody').innerHTML = data.trips.length ? `<div class="card tbl-wrap" style="padding:0"><table class="tbl" style="min-width:760px">
+      <thead><tr><th>Date</th><th>Booking</th><th>Route</th><th>Fare</th><th>Taxable</th><th>GST</th><th>Payout</th><th>Fee</th><th>Margin</th></tr></thead>
+      <tbody>${data.trips.map((r) => `<tr>
+        <td class="small">${esc(fmtDT(r.at))}</td>
+        <td><a href="#/booking/${esc(r.id)}"><b>${esc(r.id)}</b></a><br><span class="badge ${r.payMode === 'cash' ? 'err' : 'ok'}">${esc(r.payMode)}</span></td>
+        <td class="small">${esc(r.route)}</td>
+        <td>${inr(r.total)}</td><td>${inr(r.taxable)}</td><td>${inr(r.gst)}</td>
+        <td>${inr(r.payout)}</td><td>${r.fee ? inr(r.fee) : '–'}</td><td><b>${money(r.margin)}</b></td></tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="3"><b>Total · ${esc(data.period.label)}</b></td><td><b>${inr(t.gross)}</b></td><td><b>${inr(t.taxable)}</b></td><td><b>${inr(t.gst)}</b></td><td><b>${inr(t.payout)}</b></td><td><b>${inr(t.fee)}</b></td><td><b>${money(t.margin)}</b></td></tr></tfoot>
+    </table></div>`
+    : '<div class="card muted">No completed trips in this period.</div>';
+}
+
 function tabAssistant(el) {
   const quick = ['What needs action right now?', 'Give me today\'s summary', 'Which payments are waiting for verification?', 'Trips in the next 24 hours without a cab?', 'New partner applications to review?', ...(isOwner() ? ['How many visitors this week and from where?'] : []), 'Draft a WhatsApp message to a customer whose cab is 15 minutes late'];
   el.innerHTML = `<div class="card mt ai-box"><div class="row between mb"><div><h2>🤖 Office assistant</h2><p class="small muted">Ask in plain English or Hindi. It reads bookings, payments, partners, fleet${isOwner() ? ' and visitors' : ''} – it cannot change anything; it tells you what to do.</p></div><button type="button" class="btn btn-sm btn-ghost" id="aiNew">New chat</button></div>

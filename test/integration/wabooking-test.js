@@ -44,12 +44,32 @@ async function step(text) { const n = sent.length; await incoming(text); for (le
   const id = (done.match(/Booking (ST[A-Z0-9]+)/) || [])[1];
   ok(!!id, 'booking id present in the confirmation', id);
 
-  // rental routes to a human
-  ok(/team will contact|call/i.test(await step('hi').then(() => step('4'))), 'hourly rental forwards to the team');
+  // status lookup by booking ID (only for the number that booked it)
+  const st = await step(id);
+  ok(/Booking ST/.test(st) && /Status/i.test(st), 'sending a booking ID returns its status', st.slice(0, 80));
+  ok(/couldn't find/i.test(await step('ST000000XY')), 'an unknown booking ID is handled');
+
+  // hourly rental: full self-serve flow
+  await step('hi'); await step('4'); await step('Meena Rao');
+  ok(/package/i.test(await step('Connaught Place')), 'rental: pickup resolved → asks for a package');
+  ok(/when|pickup/i.test(await step('3')), 'rental: package chosen → asks when');
+  await step('tomorrow 10am');
+  ok(/₹|YES|confirm/i.test(await step('2')), 'rental: fare quote shown');
+  ok(/Booking ST/.test(await step('yes')), 'rental: booking created');
+
+  // option 0 forwards to the team
+  await step('hi');
+  ok(/team will contact|call/i.test(await step('0')), 'option 0 forwards to the team');
 
   // bad date is re-asked
   await step('hi'); await step('1'); await step('Asha'); await step('Connaught Place'); await step('Noida Sector 18');
   ok(/didn't get|try/i.test(await step('banana')), 'unparseable date is politely re-asked');
+
+  // "DD/MM HH:MM" (the format the bot itself suggests) is accepted — regression for the year/time clash
+  const tmr = new Date(Date.now() + 330 * 60000 + 86400000);           // tomorrow, IST
+  const ddmm = `${tmr.getUTCDate()}/${tmr.getUTCMonth() + 1} 14:00`;
+  await step('hi'); await step('1'); await step('Vik'); await step('Connaught Place'); await step('Noida Sector 18');
+  ok(/passenger/i.test(await step(ddmm)), '"DD/MM HH:MM" date accepted → asks passengers', ddmm);
 
   mock.close();
   console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');

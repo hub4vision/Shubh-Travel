@@ -6,7 +6,10 @@ let photosP = null;
 const routePhotos = () => (photosP ||= fetch('/img/routes/credits.json', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})));
 
 // Popular one-way routes from Delhi NCR (fixed prices incl. GST): photo card → gallery; "Book now" starts a booking
+// Phase 1 is Delhi-NCR-only; outstation "popular routes" are hidden until outstation booking is enabled.
+const OUTSTATION_ENABLED = false;
 export function routeCards(rc) {
+  if (!OUTSTATION_ENABLED) return '<p class="small muted center" style="margin:14px 0">🚧 Outstation routes are coming soon — Shubh-Travel currently serves <b>Delhi NCR only</b>.</p>';
   routePhotos().then((ph) => document.querySelectorAll('[data-cover]').forEach((img) => {
     const p = ph[img.dataset.cover]?.[0]; if (p) img.src = '/img/routes/' + p.file.replace('.webp', '-s.webp');
   }));
@@ -564,6 +567,7 @@ export async function renderInvoice(main, id) {
   try { v = await api(`/api/bookings/${id}/invoice`, { admin }); }
   catch (e) { if (e.status === 401 && !admin) { location.hash = `#/login?next=/invoice/${encodeURIComponent(id)}`; return; } main.innerHTML = `<div class="wrap"><div class="alert err">${esc(e.message)}</div><a href="#/booking/${esc(id)}">Back to booking</a></div>`; return; }
   const b = v.booking, f = b.fare, biz = v.business, ex = v.extra;
+  const gps = (v.ride.path || []).length > 1;   // the car's recorded GPS path is available for this trip
   const dropName = b.rental && b.drop.name === b.pickup.name ? 'Local use within Delhi NCR (return to pickup)' : b.drop.name;
   const exTotal = ex && ex.status !== 'none' ? ex.total : 0;
   const grand = f.total + exTotal;
@@ -585,8 +589,12 @@ export async function renderInvoice(main, id) {
       ${kv([['Ride ID', `<b>${esc(b.id)}</b>`], ['Time of ride', esc(fmtDT(v.ride.startedAt || b.pickupAt))]])}
       <div class="inv-total"><span>Total</span><b>${inr(grand)}</b></div>
       <div class="inv-route">
-        <div id="invmap" class="inv-map"></div>
-        <div class="inv-dist"><div><b>${Number(v.ride.km).toFixed(2)} km</b><span>Distance${v.ride.actual ? '' : ' (planned)'}</span></div>
+        <div class="row between" style="align-items:center"><h3 style="margin:0">Trip route</h3>${gps ? '<span class="badge ok">✓ GPS-verified route</span>' : '<span class="badge">Planned route</span>'}</div>
+        <div id="invmap" class="inv-map mt"></div>
+        <p class="small muted" style="margin:6px 0 0">${gps
+          ? '<b style="color:#0f9d58">━</b> the actual path your cab drove (recorded by GPS) &nbsp;·&nbsp; <b style="color:#3b1fd1">┈</b> planned route'
+          : 'Live GPS was not recorded for this trip — showing the planned route.'}</p>
+        <div class="inv-dist"><div><b>${Number(v.ride.km).toFixed(2)} km</b><span>Distance${v.ride.actual ? ' (GPS)' : ' (planned)'}</span></div>
           <div><b>${v.ride.minutes} min${v.ride.minutes === 1 ? "" : "s"}</b><span>Duration${v.ride.actual ? '' : ' (planned)'}</span></div></div>
       </div>
       <ul class="inv-addr"><li><i class="dot g"></i>${esc(b.pickup.name)}</li><li><i class="dot r"></i>${esc(dropName)}</li></ul>
@@ -633,13 +641,17 @@ export async function renderInvoice(main, id) {
       ${billRows(ex.lines, ex.subtotal, ex.tax, ex.roundOff, ex.total, ex.gstIncluded)}
       <p class="small mt">${ex.status === 'billed' ? 'Billed to company account – payable as per the monthly statement.' : 'Received with thanks.'}</p></section>` : ''}
     </div>`;
-  // Route map: the car's actual GPS path when available, otherwise the planned route
+  // Route map: the planned route (faint) with the car's actual GPS path drawn on top when it was recorded.
   const m = makeMap($('#invmap'), { scroll: false });
   if (m) {
     const lay = [L.marker([b.pickup.lat, b.pickup.lng], { icon: icons.pickup() }).addTo(m)];
     if (!(b.rental && b.drop.name === b.pickup.name)) lay.push(L.marker([b.drop.lat, b.drop.lng], { icon: icons.drop() }).addTo(m));
-    const path = v.ride.path?.length > 1 ? v.ride.path : b.route?.geometry || [];
-    if (path.length > 1) lay.push(L.polyline(path, { color: v.ride.path?.length > 1 ? '#0f9d58' : '#3b1fd1', weight: 4 }).addTo(m));
+    const planned = b.route?.geometry || [], actual = v.ride.path || [];
+    if (planned.length > 1) lay.push(L.polyline(planned, { color: '#3b1fd1', weight: 3, opacity: gps ? 0.35 : 0.85, ...(gps ? { dashArray: '6 7' } : {}) }).addTo(m));
+    if (gps) {
+      lay.push(L.polyline(actual, { color: '#0f9d58', weight: 4 }).addTo(m));
+      lay.push(L.circleMarker(actual[0], { radius: 5, color: '#0f9d58', fillOpacity: 1 }).addTo(m).bindTooltip('Trip start'));
+    }
     fitAll(m, lay);
   }
   $('#printBtn').onclick = () => window.print();

@@ -9,3 +9,17 @@ csharp/**/obj/
 csharp/build/
 csharp/dist-linux/
 csharp/dist-win/
+
+# Local-only planning / unpublished development (never publish to GitHub)
+PROJECT_PLAN.md
+REQUIREMENTS-V2-PLATFORM.md
+OWNER-PLATFORM-AND-REVENUE-PLAN.md
+WHATSAPP-BOOKING-PLAN.md
+SYSTEM-URLS.md
+Knowledge Doc/
+server/marketplace.js
+*.local.md
+*Requirement*.txt
+*what's app applica*.txt
+TEST-PASS-REPORT.md
+Shubh-Travel_Claude_Remote_Control_Separate_Laptop_Android_Steps.docx

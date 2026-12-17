@@ -148,6 +148,7 @@ function serialize(b, { admin = false } = {}) {
     otpVerifiedAt: b.otp_verified_at,
     payment: { status: b.payment_status, method: b.payment_method, ref: b.payment_ref, paidAt: b.paid_at },
     vehicle: v ? { number: v.number, model: v.model, color: v.color, driverName: v.driver_name, driverPhone: v.driver_phone } : null,
+    ...(admin ? { settlement: { payout: b.driver_payout, payMode: b.pay_mode || null, settledAt: b.driver_settled_at || null } } : {}),
     tripStartedAt: b.trip_started_at, tripEndedAt: b.trip_ended_at,
     invoiceNo: b.invoice_no, invoiceAt: b.invoice_at,
     cancelledAt: b.cancelled_at,
@@ -307,6 +308,7 @@ function parseTrip(body) {
   const rentalPackage = rental ? String(body.rentalPackage || '') : null;
   if (rental && !cfg.rateCard.dzire.rentalPackages.some((p) => p.key === rentalPackage)) throw bad('Choose a rental package');
   if (!geo.inNcr(from)) throw bad(`Pickup must be within ${cfg.business.serviceArea} – we currently serve Delhi NCR only`);
+  if (cfg.ncrOnly && !geo.inNcr(to)) throw bad(`Drop must be within ${cfg.business.serviceArea} – outstation trips are not available yet (Delhi NCR only)`);
   const pickupAt = new Date(body.pickupAt);
   if (isNaN(pickupAt)) throw bad('Pickup date & time is required');
   if (pickupAt.getTime() < Date.now() + 30 * 60000) throw bad('Pickup time must be at least 30 minutes from now');
@@ -316,6 +318,7 @@ function parseTrip(body) {
   const rawStops = rental ? [] : (Array.isArray(body.stops) ? body.stops.filter((x) => x && x.name) : []);
   if (rawStops.length > cfg.rateCard.dzire.maxStops) throw bad(`You can add up to ${cfg.rateCard.dzire.maxStops} stops`);
   const stops = rawStops.map((x, i) => parsePlace(x, `Stop ${i + 1}`));
+  if (cfg.ncrOnly && stops.some((s) => !geo.inNcr(s))) throw bad(`Every stop must be within ${cfg.business.serviceArea} (Delhi NCR only)`);
   const days = rental ? 1 : Math.min(15, Math.max(1, parseInt(body.days, 10) || 1));
   const lug = body.luggage || {};
   const n = (x) => Math.min(10, Math.max(0, parseInt(x, 10) || 0));
@@ -635,6 +638,92 @@ const checkPassword = (pw) => {
   if (p.length < 8 || p.length > 128) throw bad('Password must be 8–128 characters');
   if (!/[A-Za-z]/.test(p) || !/\d/.test(p)) throw bad('Password must contain letters and at least one number');
 };
+
+// ---------- V2 marketplace: vendor (car-owner) accounts ----------
+const VEND_TTL = 30 * 864e5;
+const loadVendor = (id) => db.prepare('SELECT * FROM vendors WHERE id = ?').get(Number(id));
+const signVend = (exp, v) => sec.hmac(`vend:${exp}:${v.id}:${v.password_hash}`);
+const vendToken = (v) => { const exp = Date.now() + VEND_TTL; return `${exp}.${v.id}.${signVend(exp, v)}`; };
+function vendorOf(req) {
+  if (req.vendor !== undefined) return req.vendor;
+  req.vendor = null;
+  const [exp, id, sig] = String(req.get('x-vendor-token') || '').split('.');
+  if (!exp || !id || !sig || !(Number(exp) > Date.now())) return null;
+  const v = loadVendor(id);
+  if (v && v.status === 'active' && sec.safeEqual(sig, signVend(exp, v))) req.vendor = v;
+  return req.vendor;
+}
+const requireVendor = (req, res, next) => (vendorOf(req) ? next() : next(new HttpError(401, 'Please log in to your vendor account')));
+const publicVendor = (v) => ({ id: v.id, name: decPII(v.name_enc), phone: decPII(v.phone_enc), email: decPII(v.email_enc), companyName: v.company_name || null, gstin: v.gstin || null, wallet: v.wallet_balance, status: v.status });
+const vendorByLogin = (login) => { const s = String(login || '').trim(); return s.includes('@') ? db.prepare('SELECT * FROM vendors WHERE email_hash = ?').get(emailHash(s)) : V.validPhone(s) ? db.prepare('SELECT * FROM vendors WHERE phone_hash = ?').get(phoneHash(s)) : null; };
+
+app.post('/api/vendor/register', wrap(async (req, res) => {
+  rateLimit('vreg:' + req.ip, 8, 3600000);
+  const b = req.body || {};
+  const name = String(b.name || '').trim();
+  if (name.length < 2 || name.length > 80) throw bad('Enter your name');
+  if (!V.validPhone(b.phone)) throw bad('Enter a valid 10-digit mobile number');
+  if (!V.validEmail(b.email)) throw bad('Enter a valid email address');
+  checkPassword(b.password);
+  const ph = phoneHash(b.phone), eh = emailHash(b.email);
+  if (db.prepare('SELECT 1 FROM vendors WHERE phone_hash = ? OR email_hash = ?').get(ph, eh)) throw new HttpError(409, 'A vendor account with this mobile or email already exists. Please log in.');
+  const r = db.prepare('INSERT INTO vendors (name_enc, phone_enc, email_enc, phone_hash, email_hash, password_hash, company_name, gstin) VALUES (?,?,?,?,?,?,?,?)')
+    .run(encPII(name), encPII(V.normPhone(b.phone)), encPII(String(b.email).trim().toLowerCase()), ph, eh, sec.hashPassword(b.password), String(b.companyName || '').slice(0, 120) || null, b.gstin ? String(b.gstin).toUpperCase().slice(0, 15) : null);
+  const v = loadVendor(r.lastInsertRowid);
+  res.status(201).json({ token: vendToken(v), vendor: publicVendor(v) });
+}));
+
+app.post('/api/vendor/login', wrap(async (req, res) => {
+  rateLimit('vlogin:' + req.ip, 15, 600000);
+  const v = vendorByLogin(req.body.login);
+  if (!v || !sec.verifyPassword(req.body.password || '', v.password_hash)) throw new HttpError(401, 'Wrong mobile/email or password');
+  if (v.status !== 'active') throw new HttpError(403, 'This vendor account is suspended. Please contact Shubh-Travel.');
+  db.prepare('UPDATE vendors SET last_login_at = ? WHERE id = ?').run(nowIso(), v.id);
+  res.json({ token: vendToken(v), vendor: publicVendor(v) });
+}));
+
+app.get('/api/vendor/me', requireVendor, (req, res) => res.json(publicVendor(req.vendor)));
+
+app.post('/api/vendor/password', requireVendor, (req, res) => {
+  if (!sec.verifyPassword(req.body.current || '', req.vendor.password_hash)) throw bad('Current password is wrong');
+  checkPassword(req.body.password);
+  db.prepare('UPDATE vendors SET password_hash = ? WHERE id = ?').run(sec.hashPassword(req.body.password), req.vendor.id);
+  res.json({ token: vendToken(loadVendor(req.vendor.id)) });
+});
+
+// Vendor inventory — each car is one `vehicles` row tagged with vendor_id + its per-km price.
+const vendorVehicle = (v) => ({ id: v.id, number: v.number, model: v.model, carType: v.car_type, color: v.color, fuel: v.fuel, year: v.year, seats: v.seats, pricePerKm: v.price_per_km, gpsDeviceId: v.gps_device_id, driverName: v.driver_name, driverPhone: v.driver_phone, active: !!v.active });
+app.get('/api/vendor/vehicles', requireVendor, (req, res) => {
+  res.json(db.prepare('SELECT * FROM vehicles WHERE vendor_id = ? ORDER BY active DESC, number').all(req.vendor.id).map(vendorVehicle));
+});
+app.post('/api/vendor/vehicles', requireVendor, (req, res) => {
+  const b = req.body || {};
+  const number = V.normVehicle(b.number);
+  if (!/^[A-Z]{2}\d{1,2}[A-Z]{0,3}\d{4}$/.test(number) && !/^\d{2}BH\d{4}[A-Z]{1,2}$/.test(number)) throw bad('Enter a valid vehicle registration number, e.g. DL1CAB1234');
+  if (b.driverPhone && !V.validPhone(b.driverPhone)) throw bad('Invalid driver mobile number');
+  const ppk = b.pricePerKm === '' || b.pricePerKm == null ? null : Number(b.pricePerKm);
+  if (ppk != null && (!isFinite(ppk) || ppk < 0 || ppk > 1000)) throw bad('Enter a valid price per km (₹0–1000)');
+  const carType = String(b.carType || 'sedan').toLowerCase().slice(0, 20);
+  const seats = Math.min(10, Math.max(1, parseInt(b.seats, 10) || 4));
+  const ex = db.prepare('SELECT id, vendor_id FROM vehicles WHERE number = ?').get(number);
+  if (ex && ex.vendor_id !== req.vendor.id) throw bad('This vehicle number is already registered on the platform');
+  const vals = [b.model ? String(b.model).slice(0, 60) : 'Sedan', carType, b.color || null, b.fuel || null, parseInt(b.year, 10) || null, seats, b.driverName ? String(b.driverName).slice(0, 60) : null, b.driverPhone ? V.normPhone(b.driverPhone) : null, ppk, b.active === false ? 0 : 1, req.vendor.id];
+  if (ex) db.prepare('UPDATE vehicles SET model=?, car_type=?, color=?, fuel=?, year=?, seats=?, driver_name=?, driver_phone=?, price_per_km=?, active=?, vendor_id=? WHERE id=?').run(...vals, ex.id);
+  else db.prepare('INSERT INTO vehicles (model, car_type, color, fuel, year, seats, driver_name, driver_phone, price_per_km, active, vendor_id, number) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(...vals, number);
+  res.json({ ok: true, number });
+});
+
+// Owner view of vendors (and suspend / reactivate)
+app.get('/api/admin/vendors', requireOwner, (req, res) => {
+  res.json(db.prepare('SELECT * FROM vendors ORDER BY created_at DESC').all().map((v) => ({ ...publicVendor(v), cars: db.prepare('SELECT COUNT(*) c FROM vehicles WHERE vendor_id = ?').get(v.id).c, createdAt: v.created_at, lastLoginAt: v.last_login_at })));
+});
+app.post('/api/admin/vendors/:id/status', requireOwner, (req, res) => {
+  const v = loadVendor(req.params.id); if (!v) throw bad('Vendor not found');
+  const status = req.body.status === 'suspended' ? 'suspended' : 'active';
+  db.prepare('UPDATE vendors SET status = ? WHERE id = ?').run(status, v.id);
+  audit(req, 'vendor_status', `${status} vendor #${v.id}`);
+  res.json({ ok: true, status });
+});
 
 app.post('/api/auth/register', wrap(async (req, res) => {
   rateLimit('register:' + req.ip, 8, 3600000);
@@ -1330,6 +1419,22 @@ app.delete('/api/company/members/:mid', requireCompanyAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
+// --- Driver settlement helpers ---
+// Suggested driver payout for a trip = fare × (this car's payout % or the business default).
+function defaultPayout(b, v) {
+  const pct = v && v.payout_pct != null ? v.payout_pct : cfg.business.driverPayoutPct;
+  return Math.max(0, Math.round((b.total * pct) / 100));
+}
+// Who received the fare money: company-billed → company; a cash payment → the driver; otherwise online (to the business).
+function defaultPayMode(b) {
+  if (b.billing === 'company') return 'company';
+  if (/cash/i.test(b.payment_method || '')) return 'cash';
+  return 'online';
+}
+// Per-trip settlement balance (owner's view): + = business owes the driver; − = driver owes the business.
+// Online/company: business holds the fare, so it owes the driver the payout. Cash: the driver holds the fare, so they owe the business its share (fare − payout).
+const tripBalance = (total, payout, payMode) => (payMode === 'cash' ? -(total - payout) : payout);
+
 app.get('/api/admin/stats', requireAdmin, (req, res) => {
   const by = Object.fromEntries(db.prepare('SELECT status, COUNT(*) c FROM bookings GROUP BY status').all().map((r) => [r.status, r.c]));
   const revenue = db.prepare("SELECT COALESCE(SUM(total),0) s FROM bookings WHERE payment_status='paid' AND status <> 'cancelled'").get().s;
@@ -1375,8 +1480,10 @@ app.post('/api/admin/bookings/:id/status', requireAdmin, wrap(async (req, res) =
     if (!v) throw bad('Select an active vehicle');
     const busyTrip = db.prepare("SELECT id FROM bookings WHERE vehicle_id = ? AND status = 'on_trip' AND id <> ?").get(v.id, b.id);
     if (busyTrip && !req.body.force) throw bad(`${v.number} is currently on trip ${busyTrip.id}. Complete that trip first.`);
-    db.prepare("UPDATE bookings SET status='assigned', vehicle_id=? WHERE id=?").run(v.id, b.id);
-    logEvent(b.id, 'assigned', `Cab ${v.number} assigned, driver ${v.driver_name || '-'} (${v.driver_phone || '-'})`, who(req));
+    const payout = req.body.driverPayout != null && req.body.driverPayout !== '' ? Math.max(0, Math.round(Number(req.body.driverPayout))) : (b.driver_payout || defaultPayout(b, v));
+    const payMode = ['online', 'cash', 'company'].includes(req.body.payMode) ? req.body.payMode : (b.pay_mode || defaultPayMode(b));
+    db.prepare("UPDATE bookings SET status='assigned', vehicle_id=?, driver_payout=?, pay_mode=? WHERE id=?").run(v.id, payout, payMode, b.id);
+    logEvent(b.id, 'assigned', `Cab ${v.number} assigned, driver ${v.driver_name || '-'} (${v.driver_phone || '-'}) · payout ₹${payout}, paid ${payMode}`, who(req));
     maybeSendLive(b.id, who(req), req); // cab assigned inside the 20-minute window → send the live link now
   } else if (status === 'on_trip') {
     db.prepare("UPDATE bookings SET status='on_trip', trip_started_at=? WHERE id=?").run(nowIso(), b.id);
@@ -1450,6 +1557,84 @@ app.get('/api/admin/bookings/:id/id-doc', requireAdmin, (req, res) => {
   res.send(sec.decryptBuf(fs.readFileSync(file)));
 });
 
+// Profit ledger: per completed trip, fare → taxable + GST (passed through) − driver payout − gateway fee = margin (before fuel/maintenance).
+// Period is in IST; revenue is dated by trip end (falling back to pickup time).
+function periodRange(period) {
+  const istNow = new Date(Date.now() + 330 * 60000);
+  const y = istNow.getUTCFullYear(), m = istNow.getUTCMonth(), d = istNow.getUTCDate();
+  const istMidnight = (yy, mm, dd) => new Date(Date.UTC(yy, mm, dd) - 330 * 60000); // IST 00:00 as a UTC instant
+  if (period === 'today') return { from: istMidnight(y, m, d), to: istMidnight(y, m, d + 1), label: 'Today' };
+  if (period === 'lastmonth') return { from: istMidnight(y, m - 1, 1), to: istMidnight(y, m, 1), label: 'Last month' };
+  if (period === 'all') return { from: new Date(0), to: new Date(Date.now() + 2 * 86400000), label: 'All time' };
+  return { from: istMidnight(y, m, 1), to: istMidnight(y, m + 1, 1), label: 'This month' };
+}
+app.get('/api/admin/ledger', requireAdmin, (req, res) => {
+  const { from, to, label } = periodRange(String(req.query.period || 'month'));
+  const feePct = cfg.business.gatewayFeePct;
+  const rows = db.prepare("SELECT id, pickup_name, drop_name, pickup_at, trip_ended_at, total, fare_json, driver_payout, pay_mode, payment_method FROM bookings WHERE status='completed' ORDER BY COALESCE(trip_ended_at, pickup_at) DESC").all();
+  const totals = { trips: 0, gross: 0, taxable: 0, gst: 0, payout: 0, fee: 0, margin: 0 };
+  const trips = [];
+  for (const b of rows) {
+    const when = Date.parse(b.trip_ended_at || b.pickup_at);
+    if (!(when >= from.getTime() && when < to.getTime())) continue;
+    const fare = J(b.fare_json, {});
+    const gst = Math.round(fare.gst != null ? fare.gst : b.total - b.total / (1 + (fare.gstPct || 5) / 100));
+    const taxable = b.total - gst;
+    const fee = /razorpay/i.test(b.payment_method || '') ? Math.round((b.total * feePct) / 100) : 0;
+    const margin = taxable - b.driver_payout - fee;
+    totals.trips++; totals.gross += b.total; totals.taxable += taxable; totals.gst += gst; totals.payout += b.driver_payout; totals.fee += fee; totals.margin += margin;
+    trips.push({ id: b.id, route: `${b.pickup_name} → ${b.drop_name}`, at: b.trip_ended_at || b.pickup_at, total: b.total, taxable, gst, payout: b.driver_payout, payMode: b.pay_mode || 'online', fee, margin });
+  }
+  res.json({ period: { label, from: from.toISOString(), to: to.toISOString() }, totals, feePct, trips });
+});
+
+// Driver settlement: per driver/cab, completed trips grouped into pending vs already settled, with the money owed each way.
+app.get('/api/admin/settlements', requireAdmin, (req, res) => {
+  const rows = db.prepare("SELECT id, pickup_name, drop_name, pickup_at, trip_ended_at, total, driver_payout, pay_mode, driver_settled_at, vehicle_id FROM bookings WHERE vehicle_id IS NOT NULL AND status='completed' ORDER BY trip_ended_at DESC").all();
+  const vehicles = Object.fromEntries(db.prepare('SELECT id, number, model, driver_name, driver_phone, payout_pct FROM vehicles').all().map((v) => [v.id, v]));
+  const agg = () => ({ trips: 0, gross: 0, payout: 0, cash: 0, net: 0 });
+  const groups = {};
+  for (const b of rows) {
+    const v = vehicles[b.vehicle_id]; if (!v) continue;
+    const g = groups[v.number] || (groups[v.number] = {
+      vehicle: { number: v.number, model: v.model, driverName: v.driver_name, driverPhone: v.driver_phone, payoutPct: v.payout_pct != null ? v.payout_pct : cfg.business.driverPayoutPct },
+      pending: agg(), settled: agg(), trips: [],
+    });
+    const payMode = b.pay_mode || 'online';
+    const net = tripBalance(b.total, b.driver_payout, payMode);
+    const bucket = b.driver_settled_at ? g.settled : g.pending;
+    bucket.trips++; bucket.gross += b.total; bucket.payout += b.driver_payout; bucket.cash += payMode === 'cash' ? b.total : 0; bucket.net += net;
+    g.trips.push({ id: b.id, route: `${b.pickup_name} → ${b.drop_name}`, pickupAt: b.pickup_at, endedAt: b.trip_ended_at, total: b.total, payout: b.driver_payout, payMode, net, settledAt: b.driver_settled_at || null });
+  }
+  const drivers = Object.values(groups).sort((a, b) => b.pending.net - a.pending.net);
+  const totals = drivers.reduce((t, d) => { t.pendingNet += d.pending.net; t.pendingTrips += d.pending.trips; return t; }, { pendingNet: 0, pendingTrips: 0 });
+  res.json({ drivers, totals, payoutPct: cfg.business.driverPayoutPct });
+});
+
+// Adjust one trip's driver payout / pay mode before it is settled (owner correction).
+app.post('/api/admin/bookings/:id/settlement', requireAdmin, (req, res) => {
+  const b = getBooking(req.params.id);
+  if (!b.vehicle_id) throw bad('Assign a cab to this booking first');
+  if (b.driver_settled_at) throw bad('This trip is already settled with the driver');
+  const payout = req.body.driverPayout != null && req.body.driverPayout !== '' ? Math.max(0, Math.round(Number(req.body.driverPayout))) : b.driver_payout;
+  if (!(payout >= 0 && payout <= b.total + 100000)) throw bad('Enter a valid payout amount');
+  const payMode = ['online', 'cash', 'company'].includes(req.body.payMode) ? req.body.payMode : (b.pay_mode || 'online');
+  db.prepare('UPDATE bookings SET driver_payout=?, pay_mode=? WHERE id=?').run(payout, payMode, b.id);
+  logEvent(b.id, 'settlement', `Driver payout set to ₹${payout}, paid ${payMode}`, who(req));
+  res.json(serialize(getBooking(b.id), { admin: true }));
+});
+
+// Mark all of a cab's currently-pending completed trips as settled with the driver.
+app.post('/api/admin/settlements/:number/settle', requireOwner, (req, res) => {
+  const v = db.prepare('SELECT * FROM vehicles WHERE number = ?').get(V.normVehicle(req.params.number));
+  if (!v) throw bad('Unknown vehicle');
+  const now = nowIso();
+  const r = db.prepare("UPDATE bookings SET driver_settled_at=? WHERE vehicle_id=? AND status='completed' AND driver_settled_at IS NULL").run(now, v.id);
+  if (!r.changes) throw bad('Nothing pending to settle for this cab');
+  audit(req, 'driver_settle', `Settled ${r.changes} trip(s) with driver ${v.driver_name || '-'} (${v.number})`);
+  res.json({ ok: true, settled: r.changes, at: now });
+});
+
 app.get('/api/admin/vehicles', requireAdmin, (req, res) => {
   const rows = db.prepare('SELECT * FROM vehicles ORDER BY active DESC, number').all();
   res.json(rows.map((v) => {
@@ -1469,10 +1654,12 @@ app.post('/api/admin/vehicles', requireOwner, (req, res) => {
   // The device ID is what authorises GPS position updates on /gps/osmand, so it must be hard to guess
   // (a 15-digit IMEI or a generated ID). An unchanged existing ID is kept as is.
   if (deviceId && deviceId !== ex?.gps_device_id && !/^[A-Za-z0-9_-]{12,64}$/.test(deviceId)) throw bad('GPS device ID must be 12–64 letters/digits (use the tracker IMEI or click Generate)');
-  const vals = [b.model || 'Maruti Suzuki Dzire', b.color || null, b.fuel || null, parseInt(b.year, 10) || null, deviceId, b.driverName || null, b.driverPhone ? V.normPhone(b.driverPhone) : null, b.active === false ? 0 : 1];
+  const payoutPct = b.payoutPct === '' || b.payoutPct == null ? null : Math.min(100, Math.max(0, Math.round(Number(b.payoutPct))));
+  if (payoutPct != null && !Number.isFinite(payoutPct)) throw bad('Driver payout % must be between 0 and 100');
+  const vals = [b.model || 'Maruti Suzuki Dzire', b.color || null, b.fuel || null, parseInt(b.year, 10) || null, deviceId, b.driverName || null, b.driverPhone ? V.normPhone(b.driverPhone) : null, b.active === false ? 0 : 1, payoutPct];
   try {
-    if (ex) db.prepare('UPDATE vehicles SET model=?, color=?, fuel=?, year=?, gps_device_id=?, driver_name=?, driver_phone=?, active=? WHERE id=?').run(...vals, ex.id);
-    else db.prepare('INSERT INTO vehicles (model, color, fuel, year, gps_device_id, driver_name, driver_phone, active, number) VALUES (?,?,?,?,?,?,?,?,?)').run(...vals, number);
+    if (ex) db.prepare('UPDATE vehicles SET model=?, color=?, fuel=?, year=?, gps_device_id=?, driver_name=?, driver_phone=?, active=?, payout_pct=? WHERE id=?').run(...vals, ex.id);
+    else db.prepare('INSERT INTO vehicles (model, color, fuel, year, gps_device_id, driver_name, driver_phone, active, payout_pct, number) VALUES (?,?,?,?,?,?,?,?,?,?)').run(...vals, number);
   } catch (e) {
     if (/UNIQUE/.test(e.message)) throw bad('GPS device ID is already linked to another vehicle');
     throw e;
@@ -1525,7 +1712,7 @@ function createWaBooking({ name, phone, email, trip, fare, route, pax }) {
 }
 
 require('./partners').register(app, { db, cfg, sec, V, issueOtp, checkOtp, sendToPhone, sendEmail, rateLimit, requireAdmin, audit, bad, HttpError, wrap, encPII, decPII, phoneHash, dataDir, geo });
-require('./wabooking').register(app, { cfg, db, geo, parseTrip, quote, createWaBooking, sendWhatsAppText, notifyOwner, baseUrl, nowIso });
+require('./wabooking').register(app, { cfg, db, geo, parseTrip, quote, createWaBooking, sendWhatsAppText, notifyOwner, baseUrl, nowIso, phoneHash, statusLabels: STATUS_LABELS });
 require('./razorpay').register(app, { cfg, authBooking, getBooking, confirmPayment, logEvent, bad, HttpError, wrap, rateLimit });
 
 // Production serves the minified bundle (public/dist/app.min.js, built with `npm run build`) and never the readable

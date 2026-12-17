@@ -122,6 +122,26 @@ addCol('bookings', 'refund_no', 'TEXT');     // refund-note / credit-note number
 addCol('bookings', 'refund_at', 'TEXT');     // when the refund note was issued
 addCol('bookings', 'refunded_at', 'TEXT');   // when the money actually went back
 
+// Driver settlement: who held the fare, what the driver earns, and when the owner settled up with them.
+addCol('vehicles', 'payout_pct', 'INTEGER');                        // this driver's % share of the fare; null → business default
+addCol('bookings', 'pay_mode', 'TEXT');                             // online | cash | company — who received the fare money
+addCol('bookings', 'driver_payout', 'INTEGER NOT NULL DEFAULT 0');  // amount the driver earns for this trip
+addCol('bookings', 'driver_settled_at', 'TEXT');                    // when the owner settled this trip with the driver
+
+// V2 marketplace — vendors own cars and set their own per-km price. Each car is one row in `vehicles` (vendor_id links it).
+db.exec(`CREATE TABLE IF NOT EXISTS vendors (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name_enc TEXT, phone_enc TEXT, email_enc TEXT,
+  phone_hash TEXT UNIQUE, email_hash TEXT,
+  password_hash TEXT NOT NULL,
+  company_name TEXT, gstin TEXT,
+  status TEXT NOT NULL DEFAULT 'active',          -- active | suspended (owner can gate)
+  wallet_balance INTEGER NOT NULL DEFAULT 0,       -- paise-free rupees; used later by the wallet module
+  created_at TEXT NOT NULL DEFAULT (datetime('now')), last_login_at TEXT
+);`);
+addCol('vehicles', 'vendor_id', 'INTEGER REFERENCES vendors(id)');  // null = owner's own (in-house) car
+addCol('vehicles', 'price_per_km', 'REAL');                         // vendor's per-km rate (₹, GST-inclusive); null = use the standard rate card
+
 // WhatsApp booking engine: one conversation state row per customer phone.
 db.exec(`CREATE TABLE IF NOT EXISTS wa_sessions (
   phone TEXT PRIMARY KEY,

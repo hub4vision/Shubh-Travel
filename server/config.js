@@ -30,8 +30,11 @@ module.exports = {
   liveLeadMin: Number(env.LIVE_LINK_LEAD_MIN || 20),
   // Owner's mobile/email that also receive every live tracking link (defaults: business phone/email)
   // Under-construction gate: public sees a "launching soon" page until SMS/email/payments are fully live.
-  // Default ON in production, OFF in tests/dev. Turn OFF at launch with MAINTENANCE=0 (or flip this default).
-  maintenance: env.MAINTENANCE ? env.MAINTENANCE === '1' : env.NODE_ENV === 'production',
+  // Beta launch: the site is LIVE (a site-wide beta banner is shown instead of the under-construction gate).
+  // Default OFF now; re-enable the under-construction page any time with MAINTENANCE=1.
+  maintenance: env.MAINTENANCE === '1',
+  // Phase 1 scope: accept bookings within Delhi NCR only (pickup, drop and stops). Outstation is out of scope for now.
+  ncrOnly: env.NCR_ONLY ? env.NCR_ONLY === '1' : true,
   previewKey: env.PREVIEW_KEY || 'shubh-live',   // owner bypass: https://www.shubh-travel.com/?preview=shubh-live
   ownerAlertPhone: env.OWNER_ALERT_PHONE || '',
   ownerAlertEmail: env.OWNER_ALERT_EMAIL || 'contact.shubhtravel@gmail.com',
@@ -58,7 +61,7 @@ module.exports = {
     legalName: env.BUSINESS_LEGAL_NAME || 'Shubh Collection',   // registered business (proprietorship) on invoices
     tagline: 'Safe, GPS-tracked cabs across Delhi NCR',
     phone: env.BUSINESS_PHONE || '+91-9599054417',
-    whatsapp: env.BUSINESS_WHATSAPP || '919870351963',   // WhatsApp Business line (OTP sender once registered with Meta + "WhatsApp us" contact)
+    whatsapp: env.BUSINESS_WHATSAPP || '919599054417',   // "WhatsApp us" contact shown across the site
     officePhone: env.OFFICE_PHONE || '+91 120 3679127',   // office landline (Get in touch / account); bookings still use `phone`
     email: env.BUSINESS_EMAIL || 'contact.shubhtravel@gmail.com',
     address: env.BUSINESS_ADDRESS || 'Tower B, 5th Avenue, Near City Plaza, Gaur City, Sector-4, Greater Noida West, Gautam Buddha Nagar, Uttar Pradesh – 201306',
@@ -80,6 +83,12 @@ module.exports = {
     // Flat cancellation fee kept when a paid booking is cancelled; the rest is refunded to the source.
     // (Market norm varies — many NCR cab firms keep a small flat fee; adjust via env CANCELLATION_FEE.)
     cancellationFee: Number(env.CANCELLATION_FEE || 49),
+    // Default driver's share of the fare (%), used to suggest a payout when a cab is assigned.
+    // Set a per-vehicle rate on the Fleet page to override; the owner can also edit any trip's payout.
+    driverPayoutPct: Math.min(100, Math.max(0, Number(env.DRIVER_PAYOUT_PCT || 70))),
+    // Payment-gateway fee (%) deducted on online/gateway payments (Razorpay ≈ 2%), used by the profit ledger.
+    // Cash and direct UPI-QR payments have no gateway fee. GST on the fee (ITC-claimable) is not modelled.
+    gatewayFeePct: Math.max(0, Number(env.GATEWAY_FEE_PCT || 2)),
   },
 
   // Razorpay payment gateway. When keyId + keySecret are set, the booking payment step offers Razorpay Checkout

@@ -1,4 +1,4 @@
-const { osrmUrl, nominatimUrl } = require('./config');
+const { osrmUrl, nominatimUrl, ncrOnly } = require('./config');
 
 // Popular Delhi NCR points (works offline; free-text search falls back to OpenStreetMap Nominatim)
 const PLACES = [
@@ -112,16 +112,17 @@ async function cachedFetchJson(url, ms = 8000) {
 
 async function searchPlaces(q) {
   q = String(q || '').trim().toLowerCase();
-  const local = PLACES.filter((p) => !q || (p.name + ' ' + p.city).toLowerCase().includes(q)).slice(0, 8)
+  // Phase 1 (ncrOnly): suggest only in-area preset places, and bound/filter the map lookup to Delhi NCR.
+  const local = PLACES.filter((p) => (!ncrOnly || inNcr(p)) && (!q || (p.name + ' ' + p.city).toLowerCase().includes(q))).slice(0, 8)
     .map((p) => ({ ...p, source: 'preset' }));
   if (q.length < 3 || local.length >= 5) return local;
   try {
-    const url = `${nominatimUrl}/search?format=json&limit=6&countrycodes=in&viewbox=${NCR.minLng},${NCR.maxLat},${NCR.maxLng},${NCR.minLat}&bounded=0&q=${encodeURIComponent(q)}`;
+    const url = `${nominatimUrl}/search?format=json&limit=6&countrycodes=in&viewbox=${NCR.minLng},${NCR.maxLat},${NCR.maxLng},${NCR.minLat}&bounded=${ncrOnly ? 1 : 0}&q=${encodeURIComponent(q)}`;
     const rows = await cachedFetchJson(url, 6000);
     const remote = rows.map((r) => ({
       name: r.display_name.split(',').slice(0, 3).join(','), city: '', lat: +r.lat, lng: +r.lon,
       airport: /airport|aerodrome/i.test(r.display_name + ' ' + (r.type || '')), source: 'osm',
-    }));
+    })).filter((r) => !ncrOnly || inNcr(r));
     return [...local, ...remote].slice(0, 10);
   } catch { return local; }
 }

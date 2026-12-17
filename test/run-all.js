@@ -12,7 +12,7 @@ async function server(env = {}) {
   const p = ++port, dir = path.join(TMP, 's' + p); fs.mkdirSync(dir);
   const log = path.join(dir, 'app.log');
   const out = fs.openSync(log, 'w');
-  const child = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, PORT: String(p), DATA_DIR: dir, NODE_ENV: 'development', SHOW_OTP: '1', ...env }, stdio: ['ignore', out, out] });
+  const child = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, PORT: String(p), DATA_DIR: dir, NODE_ENV: 'development', SHOW_OTP: '1', NCR_ONLY: '0', ...env }, stdio: ['ignore', out, out] });
   procs.push(child);
   for (let i = 0; i < 60; i++) { try { const r = await fetch(`http://localhost:${p}/api/config`); if (r.ok) break; } catch { /* starting */ } await wait(250); }
   return { url: `http://localhost:${p}`, dir, log, port: p };
@@ -52,6 +52,11 @@ function run(name, file, args) {
   { const mock = 3398; const a = await server({ RAZORPAY_KEY_ID: 'rzp_test_key', RAZORPAY_KEY_SECRET: 'test_secret', RAZORPAY_WEBHOOK_SECRET: 'test_whsec', RAZORPAY_API_URL: `http://localhost:${mock}` }), n = await server(); results.push(run('Razorpay payment gateway (mock)', 'razorpay-test.js', [a.url, String(mock), n.url])); }
   { const mock = 3397; const a = await server({ RAZORPAY_KEY_ID: 'rzp_test_key', RAZORPAY_KEY_SECRET: 'test_secret', RAZORPAY_API_URL: `http://localhost:${mock}` }); results.push(run('Cancellation refund (fee + source + note)', 'refund-test.js', [a.url, String(mock)])); }
   { const mock = 3396; const s = await server({ WHATSAPP_TOKEN: 'test', WHATSAPP_PHONE_ID: 'PHONEID', WHATSAPP_VERIFY_TOKEN: 'verifytok', WHATSAPP_GRAPH_URL: `http://localhost:${mock}` }); results.push(run('WhatsApp booking engine (mock)', 'wabooking-test.js', [s.url, String(mock)])); }
+  { const s = await server(); results.push(run('driver settlement (payout + settle)', 'settlement-test.js', [s.url])); }
+  { const s = await server(); results.push(run('profit ledger (margin per trip)', 'ledger-test.js', [s.url])); }
+  { const s = await server(); results.push(run('invoice GPS route (driven path)', 'invoice-gps-test.js', [s.url])); }
+  { const s = await server(); results.push(run('vendor accounts + inventory', 'vendor-test.js', [s.url])); }
+  { const s = await server({ NCR_ONLY: '1' }); results.push(run('Delhi NCR only (scope guard)', 'ncr-test.js', [s.url])); }
 
   procs.forEach((p) => p.kill());
   let total = 0, bad = 0;
