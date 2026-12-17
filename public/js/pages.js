@@ -185,7 +185,7 @@ export function renderHome(main) {
       <div class="seg qtabs mb" role="group" aria-label="Trip type"><button type="button" data-qt="oneway" class="on">One way</button><button type="button" data-qt="roundtrip">Round trip</button><button type="button" data-qt="airport">✈️ Airport</button><button type="button" data-qt="rental">Hourly</button></div>
       <div class="grid">
         <label class="f"><span id="qfl">Pickup</span><div class="ac"><input id="qf" autocomplete="off" placeholder="Area, landmark or address…"></div></label>
-        <label class="f" data-hide="airport rental">Drop<div class="ac"><input id="qt" autocomplete="off" placeholder="Where to? e.g. Agra, Gurugram"></div></label>
+        <label class="f" data-hide="airport rental">Drop<div class="ac"><input id="qt" autocomplete="off" placeholder="Where to? e.g. Gurugram, Noida"></div></label>
         <div class="stops" data-hide="airport rental" id="qstops"></div>
         <button type="button" class="linkbtn small" data-hide="airport rental" id="qaddstop" style="justify-self:start">+ Add a stop on the way</button>
         <button type="button" class="swap-air" data-only="airport" hidden id="qswap" aria-label="Swap pickup and drop">⇅ Swap pickup / drop</button>
@@ -214,7 +214,7 @@ export function renderHome(main) {
       <div class="feature"><div class="ic">📹</div><h3>Dashcam on board</h3><p>Every cab has a dashcam recording the road ahead and the cabin, for your safety and quick help if anything goes wrong.</p></div>
       <div class="feature"><div class="ic">🎵</div><h3>Company-fitted music system</h3><p>Play your own music over Bluetooth or USB, or listen to FM radio, through the factory-fitted speakers.</p></div>
     </div>
-    <h2 class="sec-title mt2">Popular outstation routes</h2><p class="sec-sub">Fixed one-way prices, GST included – no login needed to see your fare.</p>
+    ${OUTSTATION_ENABLED ? '<h2 class="sec-title mt2">Popular outstation routes</h2><p class="sec-sub">Fixed one-way prices, GST included – no login needed to see your fare.</p>' : ''}
     ${routeCards(c.rateCard)}
     <h2 class="sec-title mt2">What's included</h2>
     ${inclBox(c.rateCard)}
@@ -343,7 +343,7 @@ export function renderFares(main) {
   const rc = state.config.rateCard;
   main.innerHTML = `<div class="wrap">
     <h1 class="sec-title">Fare chart & calculator</h1><p class="sec-sub">All prices include ${rc.gstPct}% GST. Fares are calculated automatically from the road distance and drive time between your pickup and drop.</p>
-    <h2 class="mb">Popular routes from Delhi NCR</h2>
+    ${OUTSTATION_ENABLED ? '<h2 class="mb">Popular routes from Delhi NCR</h2>' : ''}
     ${routeCards(rc)}
     <div class="grid g2 mt">
       <div class="card"><h3 class="mb">City trips (up to ${rc.outstationThresholdKm} km)</h3>
