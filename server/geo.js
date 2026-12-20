@@ -115,7 +115,10 @@ async function searchPlaces(q) {
   // Phase 1 (ncrOnly): suggest only in-area preset places, and bound/filter the map lookup to Delhi NCR.
   const local = PLACES.filter((p) => (!ncrOnly || inNcr(p)) && (!q || (p.name + ' ' + p.city).toLowerCase().includes(q))).slice(0, 8)
     .map((p) => ({ ...p, source: 'preset' }));
-  if (q.length < 3 || local.length >= 5) return local;
+  // If a preset name exactly matches or prefixes the query, it's authoritative — skip the external
+  // geocoder (keeps known NCR places deterministic and avoids redundant Nominatim calls under load).
+  const strong = local.some((p) => { const n = p.name.toLowerCase(); return n === q || n.startsWith(q); });
+  if (q.length < 3 || local.length >= 5 || strong) return local;
   try {
     const url = `${nominatimUrl}/search?format=json&limit=6&countrycodes=in&viewbox=${NCR.minLng},${NCR.maxLat},${NCR.maxLng},${NCR.minLat}&bounded=${ncrOnly ? 1 : 0}&q=${encodeURIComponent(q)}`;
     const rows = await cachedFetchJson(url, 6000);

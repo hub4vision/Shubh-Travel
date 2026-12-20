@@ -8,6 +8,8 @@ const routePhotos = () => (photosP ||= fetch('/img/routes/credits.json', { cache
 // Popular one-way routes from Delhi NCR (fixed prices incl. GST): photo card → gallery; "Book now" starts a booking
 // Phase 1 is Delhi-NCR-only; outstation "popular routes" are hidden until outstation booking is enabled.
 const OUTSTATION_ENABLED = false;
+// Corporate accounts are out of scope for the beta (nav/footer links already hidden); keep the page/route, hide entry points.
+const CORPORATE_ENABLED = false;
 export function routeCards(rc) {
   if (!OUTSTATION_ENABLED) return '<p class="small muted center" style="margin:14px 0">🚧 Outstation routes are coming soon — Shubh-Travel currently serves <b>Delhi NCR only</b>.</p>';
   routePhotos().then((ph) => document.querySelectorAll('[data-cover]').forEach((img) => {
@@ -345,12 +347,12 @@ export function renderFares(main) {
     <h1 class="sec-title">Fare chart & calculator</h1><p class="sec-sub">All prices include ${rc.gstPct}% GST. Fares are calculated automatically from the road distance and drive time between your pickup and drop.</p>
     ${OUTSTATION_ENABLED ? '<h2 class="mb">Popular routes from Delhi NCR</h2>' : ''}
     ${routeCards(rc)}
-    <div class="grid g2 mt">
-      <div class="card"><h3 class="mb">City trips (up to ${rc.outstationThresholdKm} km)</h3>
+    <div class="${OUTSTATION_ENABLED ? 'grid g2 ' : ''}mt">
+      <div class="card"><h3 class="mb">City trips${OUTSTATION_ENABLED ? ` (up to ${rc.outstationThresholdKm} km)` : ' (Delhi NCR)'}</h3>
         <dl class="kv"><dt>Base fare</dt><dd>${inr(rc.baseFare)} (first ${rc.includedKm} km)</dd><dt>Per km</dt><dd>${inr(rc.perKm)}</dd><dt>Ride time</dt><dd>${inr(rc.perMinute)}/min</dd><dt>Minimum fare</dt><dd>${inr(rc.minFare)}</dd>
         <dt>Night (${rc.nightStartHour}:00–0${rc.nightEndHour}:00)</dt><dd>+${inr(rc.nightCharge)}</dd><dt>Airport</dt><dd>+${inr(rc.airportCharge)} entry/parking</dd></dl></div>
-      <div class="card"><h3 class="mb">Outstation (over ${rc.outstationThresholdKm} km or round trip)</h3>
-        <dl class="kv"><dt>Per km</dt><dd>${inr(rc.outstationPerKm)}</dd><dt>Round trip minimum</dt><dd>${rc.outstationMinKm} km / day</dd><dt>Driver allowance</dt><dd>${inr(rc.driverAllowancePerDay)} / day (one way: per ${rc.drivingHoursPerDay} h of driving)</dd><dt>Night pickup</dt><dd>+${inr(rc.nightCharge)}</dd><dt>Tolls, state tax, parking</dt><dd>At actuals</dd></dl></div>
+      ${OUTSTATION_ENABLED ? `<div class="card"><h3 class="mb">Outstation (over ${rc.outstationThresholdKm} km or round trip)</h3>
+        <dl class="kv"><dt>Per km</dt><dd>${inr(rc.outstationPerKm)}</dd><dt>Round trip minimum</dt><dd>${rc.outstationMinKm} km / day</dd><dt>Driver allowance</dt><dd>${inr(rc.driverAllowancePerDay)} / day (one way: per ${rc.drivingHoursPerDay} h of driving)</dd><dt>Night pickup</dt><dd>+${inr(rc.nightCharge)}</dd><dt>Tolls, state tax, parking</dt><dd>At actuals</dd></dl></div>` : ''}
     </div>
     <div class="mt">${inclBox(rc)}</div>
     <div class="card mt"><h3 class="mb">Hourly rental – car + driver on rent</h3><p class="small muted mb">Within Delhi NCR. Keep the car and driver for meetings, shopping, weddings or a city tour.</p>
@@ -359,10 +361,10 @@ export function renderFares(main) {
     <div class="card mt"><h3 class="mb">✈️ Airport transfers – IGI T1, T2, T3</h3><p class="small muted mb">Fixed price by distance, GST and airport entry/parking included. Pickups from the airport include ${rc.airport.freeWaitPickupMin} min free waiting; give your flight number and we track it.</p>
       <dl class="kv">${rc.airport.slabs.map((s, i) => `<dt>${i ? `${rc.airport.slabs[i - 1].upToKm}–${s.upToKm} km` : `Up to ${s.upToKm} km`}</dt><dd>${inr(s.price)}</dd>`).join('')}<dt>Beyond ${rc.airport.slabs[rc.airport.slabs.length - 1].upToKm} km</dt><dd>+${inr(rc.airport.extraPerKm)}/km</dd><dt>Night pickup</dt><dd>+${inr(rc.nightCharge)}</dd></dl>
       <a class="btn btn-sm mt" href="#/book?tt=airport">Book an airport cab →</a></div>
-    <div class="card mt"><h3 class="mb">Corporate / company accounts</h3><p class="small">Companies get a travel-desk login, employee bookings without paying each time, GST invoices in the company's name and one monthly statement. <a href="#/company">Learn more</a>.</p></div>
+    ${CORPORATE_ENABLED ? `<div class="card mt"><h3 class="mb">Corporate / company accounts</h3><p class="small">Companies get a travel-desk login, employee bookings without paying each time, GST invoices in the company's name and one monthly statement. <a href="#/company">Learn more</a>.</p></div>` : ''}
     <div class="card mt"><h3 class="mb">Formula</h3>
       <p class="small"><b>City:</b> max(Base + (km − ${rc.includedKm}) × ${inr(rc.perKm)} + minutes × ${inr(rc.perMinute)}, ${inr(rc.minFare)}) → +night ${inr(rc.nightCharge)} → +airport → +extra luggage. GST is already included.</p>
-      <p class="small mt"><b>Outstation:</b> billable km × ${inr(rc.outstationPerKm)} + driver allowance → +night ${inr(rc.nightCharge)} → +airport → +extra luggage. GST is already included. Round trip billable km = max(2 × distance, ${rc.outstationMinKm} × days). One way to a popular route: the fixed route price (per-km only if your route is more than ${rc.routeKmTolerancePct}% longer).</p>
+      ${OUTSTATION_ENABLED ? `<p class="small mt"><b>Outstation:</b> billable km × ${inr(rc.outstationPerKm)} + driver allowance → +night ${inr(rc.nightCharge)} → +airport → +extra luggage. GST is already included. Round trip billable km = max(2 × distance, ${rc.outstationMinKm} × days). One way to a popular route: the fixed route price (per-km only if your route is more than ${rc.routeKmTolerancePct}% longer).</p>` : ''}
     </div>
     <div class="card mt"><h3 class="mb">Try the calculator</h3><p class="small muted">Use the booking page – it shows the full breakdown and map before you commit anything.</p><a class="btn mt" href="#/book">Open fare calculator</a></div>
   </div>`;
