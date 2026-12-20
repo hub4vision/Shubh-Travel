@@ -57,6 +57,7 @@ function run(name, file, args) {
   { const s = await server(); results.push(run('invoice GPS route (driven path)', 'invoice-gps-test.js', [s.url])); }
   { const s = await server(); results.push(run('vendor accounts + inventory', 'vendor-test.js', [s.url])); }
   { const s = await server({ NCR_ONLY: '1' }); results.push(run('Delhi NCR only (scope guard)', 'ncr-test.js', [s.url])); }
+  { const s = await server(); results.push(run('driver duty app (lifecycle + ratings)', 'driver-test.js', [s.url])); }
 
   procs.forEach((p) => p.kill());
   let total = 0, bad = 0;

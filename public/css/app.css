@@ -341,6 +341,11 @@ dialog .dlg-b{padding:18px;max-height:75vh;overflow:auto}
 .beta-bar{background:#fff7ed;color:#9a3412;border-bottom:1px solid #fdba74;text-align:center;font-size:.82rem;line-height:1.35;padding:6px 14px}
 .beta-bar b{color:#7c2d12}
 @media print{.beta-bar{display:none}}
+.dsteps{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.82rem}
+.dstep{color:#9aa0a6}.dstep.on{color:#0f9d58;font-weight:600}
+.stars{display:flex;gap:6px;font-size:1.8rem;line-height:1}
+.stars [data-star]{background:none;border:none;color:#d0d0d0;cursor:pointer;padding:2px}
+.stars [data-star].on{color:#f5a623}
 .foot-legal{max-width:1160px;margin:20px auto 0;padding-top:18px;border-top:1px solid #ffffff22;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:10px 26px}
 .foot-legal a{position:relative;display:inline-block;color:#fff;opacity:.82;font-size:.85rem;text-decoration:none;white-space:nowrap}
 .foot-legal a:hover{opacity:1;text-decoration:underline;text-underline-offset:3px}

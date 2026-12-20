@@ -725,6 +725,162 @@ app.post('/api/admin/vendors/:id/status', requireOwner, (req, res) => {
   res.json({ ok: true, status });
 });
 
+// ---------- V2 driver duty app ----------
+const DRV_TTL = 30 * 864e5;
+const loadDriver = (id) => db.prepare('SELECT * FROM driver_accounts WHERE id = ?').get(Number(id));
+const signDrv = (exp, d) => sec.hmac(`drv:${exp}:${d.id}:${d.password_hash}`);
+const drvToken = (d) => { const exp = Date.now() + DRV_TTL; return `${exp}.${d.id}.${signDrv(exp, d)}`; };
+function driverOf(req) {
+  if (req.driver !== undefined) return req.driver;
+  req.driver = null;
+  const [exp, id, sig] = String(req.get('x-driver-token') || '').split('.');
+  if (!exp || !id || !sig || !(Number(exp) > Date.now())) return null;
+  const d = loadDriver(id);
+  if (d && d.status === 'active' && sec.safeEqual(sig, signDrv(exp, d))) req.driver = d;
+  return req.driver;
+}
+const requireDriver = (req, res, next) => (driverOf(req) ? next() : next(new HttpError(401, 'Please log in to your driver account')));
+const driverRating = (d) => (d.rating_count ? Math.round((d.rating_sum / d.rating_count) * 10) / 10 : null);
+const publicDriver = (d) => ({ id: d.id, name: decPII(d.name_enc), phone: decPII(d.phone_enc), status: d.status, rating: driverRating(d), ratingCount: d.rating_count });
+// A driver is linked to the cars whose registered driver mobile matches their login mobile.
+const driverVehicleIds = (d) => db.prepare('SELECT id FROM vehicles WHERE driver_phone = ?').all(V.normPhone(decPII(d.phone_enc))).map((r) => r.id);
+function driverBooking(req) {
+  const b = getBooking(req.params.id);
+  const ids = driverVehicleIds(req.driver);
+  if (!b.vehicle_id || !ids.includes(b.vehicle_id)) throw new HttpError(403, 'This trip is not assigned to you');
+  return b;
+}
+const drvActor = (req) => `driver ${decPII(req.driver.name_enc) || req.driver.id}`;
+
+app.post('/api/driver/register', wrap(async (req, res) => {
+  rateLimit('dreg:' + req.ip, 8, 3600000);
+  const b = req.body || {};
+  const name = String(b.name || '').trim();
+  if (name.length < 2 || name.length > 80) throw bad('Enter your name');
+  if (!V.validPhone(b.phone)) throw bad('Enter a valid 10-digit mobile number (the same one registered on your car)');
+  checkPassword(b.password);
+  const ph = phoneHash(b.phone);
+  if (db.prepare('SELECT 1 FROM driver_accounts WHERE phone_hash = ?').get(ph)) throw new HttpError(409, 'A driver account with this mobile already exists. Please log in.');
+  const r = db.prepare('INSERT INTO driver_accounts (name_enc, phone_enc, phone_hash, password_hash) VALUES (?,?,?,?)')
+    .run(encPII(name), encPII(V.normPhone(b.phone)), ph, sec.hashPassword(b.password));
+  res.status(201).json({ token: drvToken(loadDriver(r.lastInsertRowid)), driver: publicDriver(loadDriver(r.lastInsertRowid)) });
+}));
+
+app.post('/api/driver/login', wrap(async (req, res) => {
+  rateLimit('dlogin:' + req.ip, 15, 600000);
+  const d = V.validPhone(req.body.login) ? db.prepare('SELECT * FROM driver_accounts WHERE phone_hash = ?').get(phoneHash(req.body.login)) : null;
+  if (!d || !sec.verifyPassword(req.body.password || '', d.password_hash)) throw new HttpError(401, 'Wrong mobile or password');
+  if (d.status !== 'active') throw new HttpError(403, 'This driver account is suspended. Please contact Shubh-Travel.');
+  db.prepare('UPDATE driver_accounts SET last_login_at = ? WHERE id = ?').run(nowIso(), d.id);
+  res.json({ token: drvToken(d), driver: publicDriver(d) });
+}));
+
+app.get('/api/driver/me', requireDriver, (req, res) => res.json(publicDriver(req.driver)));
+
+// A driver's trip, trimmed for the duty screen (customer name + phone shown so the driver can call; ID etc. hidden).
+function dutyView(b) {
+  const s = serialize(b, { admin: false });
+  const next = b.status === 'assigned' ? (b.driver_arrived_at ? 'start' : (b.driver_enroute_at ? 'arrived' : 'enroute')) : b.status === 'on_trip' ? 'complete' : 'done';
+  return {
+    id: b.id, status: b.status, statusLabel: STATUS_LABELS[b.status] || b.status, next,
+    pickup: s.pickup, drop: s.drop, pickupAt: b.pickup_at, tripType: b.trip_type, total: b.total,
+    customer: { name: b.customer_name, phone: b.phone }, // driver needs the real number to call
+    enrouteAt: b.driver_enroute_at, arrivedAt: b.driver_arrived_at, startedAt: b.trip_started_at, endedAt: b.trip_ended_at,
+    rated: b.driver_rating != null,
+  };
+}
+app.get('/api/driver/trips', requireDriver, (req, res) => {
+  const ids = driverVehicleIds(req.driver);
+  if (!ids.length) return res.json([]);
+  const rows = db.prepare(`SELECT * FROM bookings WHERE vehicle_id IN (${ids.map(() => '?').join(',')}) AND status IN ('assigned','on_trip') ORDER BY pickup_at`).all(...ids).map(hydrate);
+  res.json(rows.map(dutyView));
+});
+app.get('/api/driver/trips/:id', requireDriver, (req, res) => res.json(dutyView(driverBooking(req))));
+
+app.post('/api/driver/trips/:id/enroute', requireDriver, (req, res) => {
+  const b = driverBooking(req);
+  if (b.status !== 'assigned') throw bad('You can start duty only for an assigned trip');
+  db.prepare('UPDATE bookings SET driver_enroute_at = COALESCE(driver_enroute_at, ?) WHERE id = ?').run(nowIso(), b.id);
+  logEvent(b.id, 'driver_enroute', 'Driver started duty – on the way to pickup (GPS tracking on)', drvActor(req));
+  res.json(dutyView(getBooking(b.id)));
+});
+app.post('/api/driver/trips/:id/arrived', requireDriver, (req, res) => {
+  const b = driverBooking(req);
+  if (b.status !== 'assigned') throw bad('Trip is not in the pickup stage');
+  db.prepare('UPDATE bookings SET driver_arrived_at = COALESCE(driver_arrived_at, ?), driver_enroute_at = COALESCE(driver_enroute_at, ?) WHERE id = ?').run(nowIso(), nowIso(), b.id);
+  logEvent(b.id, 'driver_arrived', 'Driver reached the pickup point', drvActor(req));
+  res.json(dutyView(getBooking(b.id)));
+});
+// Ride start/finish are confirmed by an OTP the customer receives (shared with the driver) — proves the right trip.
+app.post('/api/driver/trips/:id/start-otp', requireDriver, wrap(async (req, res) => {
+  const b = driverBooking(req);
+  if (b.status !== 'assigned') throw bad('Trip already started');
+  const otp = await issueOtp({ id: `ride:${b.id}:start`, phone: b.phone, email: b.email }, 'start your ride');
+  res.json({ ok: true, otp: otp && { devOtp: otp.devOtp } });
+}));
+app.post('/api/driver/trips/:id/start', requireDriver, (req, res) => {
+  const b = driverBooking(req);
+  if (b.status !== 'assigned') throw bad('Trip already started');
+  checkOtp(`ride:${b.id}:start`, req.body.otp);
+  db.prepare("UPDATE bookings SET status='on_trip', trip_started_at=?, driver_arrived_at=COALESCE(driver_arrived_at,?) WHERE id=?").run(nowIso(), nowIso(), b.id);
+  logEvent(b.id, 'trip_start', 'Passenger picked up – ride started (confirmed by customer OTP)', drvActor(req));
+  res.json(dutyView(getBooking(b.id)));
+});
+app.post('/api/driver/trips/:id/end-otp', requireDriver, wrap(async (req, res) => {
+  const b = driverBooking(req);
+  if (b.status !== 'on_trip') throw bad('Ride is not in progress');
+  const otp = await issueOtp({ id: `ride:${b.id}:end`, phone: b.phone, email: b.email }, 'end your ride');
+  res.json({ ok: true, otp: otp && { devOtp: otp.devOtp } });
+}));
+app.post('/api/driver/trips/:id/complete', requireDriver, wrap(async (req, res) => {
+  const b = driverBooking(req);
+  if (b.status !== 'on_trip') throw bad('Ride is not in progress');
+  checkOtp(`ride:${b.id}:end`, req.body.otp);
+  const endedAt = nowIso();
+  const start = b.trip_started_at ? Date.parse(b.trip_started_at) : null;
+  const gpsKm = b.vehicle_id && start ? trackData(b.vehicle_id, start).trailKm : null;
+  const hrs = start ? Math.round(((Date.parse(endedAt) - start) / 3600000) * 100) / 100 : null;
+  if (b.trip_type === 'rental') {
+    const ex = await fareEngine.extras({ rentalPackage: b.rental_package, actualKm: gpsKm || 0, actualHours: hrs || 0 });
+    const company = b.billing === 'company';
+    const st = ex.total ? (company ? 'billed' : 'due') : 'none';
+    const inv = company && ex.total ? nextInvoiceNo() : null;
+    db.prepare("UPDATE bookings SET status='completed', trip_ended_at=?, actual_km=?, actual_hours=?, extra_json=?, extra_total=?, extra_status=?, extra_invoice_no=?, extra_invoice_at=? WHERE id=?")
+      .run(endedAt, ex.actualKm, ex.actualHours, JSON.stringify(ex), ex.total, st, inv, inv ? endedAt : null, b.id);
+  } else {
+    db.prepare("UPDATE bookings SET status='completed', trip_ended_at=?, actual_km=?, actual_hours=? WHERE id=?").run(endedAt, gpsKm || null, hrs, b.id);
+  }
+  logEvent(b.id, 'trip_end', `Ride completed (confirmed by customer OTP)${gpsKm ? ` – ${gpsKm} km by GPS` : ''}`, drvActor(req));
+  sendRideReceipt(b.id, req).catch((e) => console.error('Ride receipt email failed', e.message));
+  res.json(dutyView(getBooking(b.id)));
+}));
+
+// Ratings: driver rates the customer; customer rates the driver (updates the driver's average).
+const clampRating = (r) => { const n = parseInt(r, 10); if (!(n >= 1 && n <= 5)) throw bad('Rating must be 1 to 5'); return n; };
+app.post('/api/driver/trips/:id/rate', requireDriver, (req, res) => {
+  const b = driverBooking(req);
+  if (b.status !== 'completed') throw bad('You can rate only after the ride is completed');
+  if (b.driver_rating != null) throw bad('You have already rated this trip');
+  db.prepare('UPDATE bookings SET driver_rating=?, driver_review=? WHERE id=?').run(clampRating(req.body.rating), String(req.body.review || '').slice(0, 500) || null, b.id);
+  logEvent(b.id, 'rating', `Driver rated the trip ${req.body.rating}★`, drvActor(req));
+  res.json({ ok: true });
+});
+app.post('/api/bookings/:id/rate', (req, res) => {
+  const b = authBooking(req);
+  if (b.status !== 'completed') throw bad('You can rate only after the ride is completed');
+  if (b.cust_rating != null) throw bad('You have already rated this ride');
+  const rating = clampRating(req.body.rating);
+  db.prepare('UPDATE bookings SET cust_rating=?, cust_review=? WHERE id=?').run(rating, String(req.body.review || '').slice(0, 500) || null, b.id);
+  // Roll the rating into the driver's account (matched by the car's registered mobile), if they have one.
+  if (b.vehicle_id) {
+    const v = db.prepare('SELECT driver_phone FROM vehicles WHERE id = ?').get(b.vehicle_id);
+    const drv = v && v.driver_phone ? db.prepare('SELECT id FROM driver_accounts WHERE phone_hash = ?').get(phoneHash(v.driver_phone)) : null;
+    if (drv) db.prepare('UPDATE driver_accounts SET rating_sum = rating_sum + ?, rating_count = rating_count + 1 WHERE id = ?').run(rating, drv.id);
+  }
+  logEvent(b.id, 'rating', `Customer rated the ride ${rating}★`, 'customer');
+  res.json({ ok: true });
+});
+
 app.post('/api/auth/register', wrap(async (req, res) => {
   rateLimit('register:' + req.ip, 8, 3600000);
   const b = req.body || {};

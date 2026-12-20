@@ -35,7 +35,7 @@ export function enhancePasswords(root = document) {
   });
 }
 
-export async function api(path, { method = 'GET', body, admin, vendor } = {}) {
+export async function api(path, { method = 'GET', body, admin, vendor, driver } = {}) {
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const ct = store.get('custToken');
@@ -44,6 +44,8 @@ export async function api(path, { method = 'GET', body, admin, vendor } = {}) {
   if (at) headers.Authorization = 'Bearer ' + at;
   const vt = vendor ? store.get('vendorToken') : null;
   if (vt) headers['X-Vendor-Token'] = vt;
+  const dt = driver ? store.get('driverToken') : null;
+  if (dt) headers['X-Driver-Token'] = dt;
   let res;
   try { res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }); }
   catch { throw new Error('You appear to be offline. Check your internet connection and try again.'); }

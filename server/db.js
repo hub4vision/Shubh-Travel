@@ -142,6 +142,24 @@ db.exec(`CREATE TABLE IF NOT EXISTS vendors (
 addCol('vehicles', 'vendor_id', 'INTEGER REFERENCES vendors(id)');  // null = owner's own (in-house) car
 addCol('vehicles', 'price_per_km', 'REAL');                         // vendor's per-km rate (₹, GST-inclusive); null = use the standard rate card
 
+// V2 driver duty app — driver login accounts (separate from partner.js's `drivers` applications table).
+// A driver is linked to trips by their mobile (matches vehicles.driver_phone).
+db.exec(`CREATE TABLE IF NOT EXISTS driver_accounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name_enc TEXT, phone_enc TEXT,
+  phone_hash TEXT UNIQUE,
+  password_hash TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',            -- active | suspended
+  rating_sum INTEGER NOT NULL DEFAULT 0, rating_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')), last_login_at TEXT
+);`);
+addCol('bookings', 'driver_enroute_at', 'TEXT');   // driver tapped "Start duty / go for pickup"
+addCol('bookings', 'driver_arrived_at', 'TEXT');   // driver tapped "Arrived"
+addCol('bookings', 'cust_rating', 'INTEGER');      // 1–5, customer rates the ride/driver
+addCol('bookings', 'cust_review', 'TEXT');
+addCol('bookings', 'driver_rating', 'INTEGER');    // 1–5, driver rates the customer
+addCol('bookings', 'driver_review', 'TEXT');
+
 // WhatsApp booking engine: one conversation state row per customer phone.
 db.exec(`CREATE TABLE IF NOT EXISTS wa_sessions (
   phone TEXT PRIMARY KEY,
